@@ -16,7 +16,8 @@ export function useRoles(): { roles: RoleKey[]; current: RoleKey | null; last: R
   const picked = useLaunchPicked();
   const last = client && ready ? effectiveRole(access, active) : null;
   // More than one role: the start screen shows on every launch, with the last role as the big button.
-  const needsPick = !!client && ready && roles.length > 1 && !picked;
+  // Also when the role in use is not one they hold any more (e.g. Developer's Look as changed their roles while open): ask again, never leave them with no role and no switch button.
+  const needsPick = !!client && ready && roles.length > 1 && (!picked || last === null);
   const current = needsPick ? null : last;
   return { roles, current, last, needsPick, ready };
 }
