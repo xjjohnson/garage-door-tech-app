@@ -71,6 +71,18 @@ describe('working in more than one role', () => {
     expect(result.current.needsPick).toBe(true);
   });
 
+  it('asks again when the role in use is no longer one they hold (Look as changed while open)', async () => {
+    held = [DISPATCH, SALES];
+    setActiveRole('owner');
+    setRolePreviews(['dispatcher', 'office', 'sales']);
+    const { result } = await renderHook(() => useRoles());
+    await waitFor(() => expect(result.current.roles).toEqual(['dispatch', 'office', 'sales']));
+    expect(result.current.needsPick).toBe(true);
+    await act(async () => setActiveRole('office'));
+    expect(result.current.needsPick).toBe(false);
+    expect(result.current.current).toBe('office');
+  });
+
   it('asks on every launch, even with a role remembered, until one is chosen', async () => {
     held = [DISPATCH, SALES];
     resetLaunchPicked();
