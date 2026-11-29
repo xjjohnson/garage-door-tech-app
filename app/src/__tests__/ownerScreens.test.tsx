@@ -65,7 +65,7 @@ describe('owner-only screens', () => {
     await render(<ToolsScreen />);
     expect(await screen.findByTestId('open-stock')).toBeTruthy();
     expect(screen.getByTestId('tools-price-book')).toBeTruthy();
-    for (const id of ['tools-end-of-day', 'tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'tools-schedule', 'tools-followups']) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'tools-schedule', 'tools-followups']) expect(screen.queryByTestId(id)).toBeNull();
   });
 
   it('Look as a tech takes the owner rows and departments away at once, and Developer still opens for the owner', async () => {

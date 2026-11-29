@@ -191,6 +191,6 @@ describe('Sales More tab', () => {
     const { SalesMore } = require('../screens/SalesMore') as typeof import('../screens/SalesMore');
     await render(<SalesMore />);
     for (const id of ['more-sales-area', 'tools-followups', 'more-request-parts', 'more-price-book', 'more-schedule']) expect(screen.getByTestId(id)).toBeTruthy();
-    for (const id of ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'open-stock', 'open-time-log', 'tools-end-of-day']) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'open-stock', 'open-time-log']) expect(screen.queryByTestId(id)).toBeNull();
   });
 });

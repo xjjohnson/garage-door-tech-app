@@ -82,7 +82,6 @@ describe('industry setting', () => {
     for (const id of ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals']) expect(screen.getByTestId(id)).toBeTruthy();
     await act(async () => resetIndustryForTests('other'));
     for (const id of ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'tools-springs-big']) expect(screen.queryByTestId(id)).toBeNull();
-    expect(screen.getByTestId('tools-end-of-day')).toBeTruthy();
     expect(screen.queryByTestId('open-stock-tile') ?? screen.queryByTestId('open-stock')).toBeTruthy();
     await act(async () => resetIndustryForTests('garage-doors'));
     expect(screen.getByTestId('tools-springs')).toBeTruthy();

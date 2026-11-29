@@ -14,10 +14,9 @@ describe('Tools page layout', () => {
     await AsyncStorage.clear();
   });
 
-  it('has the end-of-day button, the four tiles and no Settings row; the gear opens Settings', async () => {
+  it('has the four tiles and no Settings row; the gear opens Settings', async () => {
     const app = await renderApp('/tools');
     await settle();
-    expect(screen.getByTestId('tools-end-of-day')).toHaveTextContent('Wrap up the day');
     for (const id of ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals']) expect(screen.getByTestId(id)).toBeTruthy();
     expect(screen.queryByTestId('tools-settings')).toBeNull();
     expect(screen.queryByTestId('tools-team')).toBeNull();

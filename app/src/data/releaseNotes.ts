@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.6.68',
+    title: 'Wrap up the day is gone',
+    changes: ['Removed the Wrap up the day button (Home, Week and Tools) and its screen. Nothing else changed: payments in the owner overview and truck stock work as before.'],
+    test: ['Home, Week and Tools: is the Wrap up the day button gone? Do the other buttons still work?'],
+  },
+  {
     release: '0.6.66',
     title: 'Office: no Setup tab',
     changes: ['Office now has three tabs: Money, People and Customers. The Setup tab held only Terms and Conditions, which is still edited under Management > Your business.'],

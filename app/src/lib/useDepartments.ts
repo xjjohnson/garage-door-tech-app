@@ -140,7 +140,7 @@ export function useOfficeOnly(): boolean {
 
 /**
  * True for a person whose only app roles are Warehouse and/or Purchasing: Tools then leaves out the
- * field tools (spring calculator, manuals, Wrap up the day) and the visit chores, and keeps the
+ * field tools (spring calculator, manuals) and the visit chores, and keeps the
  * shop's own (Warehouse, Purchasing, Truck stock, Time and miles, Price book). Someone who also
  * holds the owner, dispatcher, office or sales role keeps the full page. Not true until Odoo has answered.
  */

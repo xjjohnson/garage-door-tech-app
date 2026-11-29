@@ -197,8 +197,6 @@ export function TodayScreen({ now = Date.now }: { now?: () => number }) {
           ))}
         </View>
       ) : null}
-      {field ? null : <Action label="Wrap up the day" onPress={() => router.push('/end-of-day')} testID="today-wrap-up" />}
-      {field ? <Action label="Wrap up the day" onPress={() => router.push('/end-of-day')} testID="today-wrap-up" /> : null}
       <Text style={styles.version} testID="home-version">
         {currentFlavor().appName} {SHORT_VERSION}
       </Text>
