@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.6.69',
+    title: 'Today is now Home',
+    changes: ['The Week / Today / Map switch on the Home screen now says Week / Home / Map. Nothing else changed.'],
+    test: ['Open Home: does the switch read Week, Home, Map? Does Home still show today\'s visits?'],
+  },
+  {
     release: '0.6.68',
     title: 'Wrap up the day is gone',
     changes: ['Removed the Wrap up the day button (Home, Week and Tools) and its screen. Nothing else changed: payments in the owner overview and truck stock work as before.'],
