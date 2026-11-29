@@ -17,7 +17,7 @@ jest.mock('../screens/ToolsScreen', () => {
 });
 jest.mock('../components/SectionScroll', () => ({ SectionScroll: ({ children }: { children: React.ReactNode }) => children }));
 
-const FIELD_AND_TRUCK = ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'tools-end-of-day', 'open-stock', 'tools-schedule', 'stock-alert'];
+const FIELD_AND_TRUCK = ['tools-springs', 'tools-door-weight', 'tools-diagnose', 'tools-manuals', 'open-stock', 'tools-schedule', 'stock-alert'];
 
 describe('office-only More', () => {
   it('shows office items and none of the field or truck tools', async () => {
@@ -26,7 +26,6 @@ describe('office-only More', () => {
     expect(screen.getByTestId('more-price-book')).toBeTruthy();
     expect(screen.getByTestId('more-followups')).toBeTruthy();
     for (const id of FIELD_AND_TRUCK) expect(screen.queryByTestId(id)).toBeNull();
-    expect(screen.queryByText('Wrap up the day')).toBeNull();
     expect(screen.queryByText('In the field')).toBeNull();
     expect(screen.queryByText('Truck and day')).toBeNull();
   });

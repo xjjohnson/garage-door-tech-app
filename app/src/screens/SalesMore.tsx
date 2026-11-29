@@ -9,8 +9,7 @@ import { FollowUpsRow } from './ToolsScreen';
 
 /**
  * The sales-only More tab: the Sales area, follow-up calls, requesting parts, the price book and
- * the schedule. No field tools (springs, door weight, diagnose, manuals), no truck stock, and
- * no Wrap up the day.
+ * the schedule. No field tools (springs, door weight, diagnose, manuals) and no truck stock.
  */
 export function SalesMore() {
   const styles = useStyles();

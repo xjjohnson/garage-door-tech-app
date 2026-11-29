@@ -21,8 +21,8 @@ import { makeStyles } from '../lib/makeStyles';
 
 /**
  * Home > Week: seven day chips starting today, each with its visit count.
- * Tap a day and its visits show below with the time first. Money owed and
- * Wrap up the day sit under the list.
+ * Tap a day and its visits show below with the time first. Money owed sits
+ * under the list.
  */
 export function WeekScreen({ now = Date.now }: { now?: () => number }) {
   const styles = useStyles();
@@ -85,7 +85,6 @@ export function WeekScreen({ now = Date.now }: { now?: () => number }) {
       ) : null}
       {visits.length === 0 ? <Action label="Open the schedule" onPress={() => router.push('/schedule')} testID="week-schedule" /> : null}
       {owed > 0 && !tech ? <Action label={`${formatMoney(owed)} owed to you · see invoices`} onPress={() => router.push('/sales')} testID="week-owed" /> : null}
-      <Action label="Wrap up the day" onPress={() => router.push('/end-of-day')} testID="week-wrap-up" />
     </View>
   );
 }

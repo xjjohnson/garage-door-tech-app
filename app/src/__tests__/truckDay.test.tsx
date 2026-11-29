@@ -1,11 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { DEFAULT_MATCH_FORM } from '../lib/forms';
-import { daySummary, dayText, DAY_CLOSE_STORAGE_KEY, parseClosedDays } from '../lib/endOfDay';
 import { Invoice } from '../lib/invoices';
 import { createJob, Job, JOBS_STORAGE_KEY } from '../lib/jobs';
 import { OdooClient, OdooError } from '../lib/odoo';
-import { NoEmployeeError, postDaySummary } from '../lib/odooDay';
 import { postPartsUsed, browseProducts, createProduct, findProductByCode, likeExact, searchProducts, NoTruckError, PartialSyncError, truckFor, receivePurchaseOrder, createPurchaseDraft, purchaseStates, sendPurchaseOrder, setTruckQty, syncTruck } from '../lib/odooStock';
 import { matchItem, pickList, springSize } from '../lib/pickList';
 import { DEFAULT_PRICE_SHEET, PriceSheet } from '../lib/prices';
@@ -435,32 +433,6 @@ describe("tomorrow's pick list", () => {
 const inv = (id: string, at: number, total: number, payments: Invoice['payments'] = []): Invoice =>
   ({ id, number: id, jobId: 'j', billTo: '', address: '', tier: 'good', lines: [], subtotal: total, tax: 0, total, payments, createdAt: at, updatedAt: at }) as Invoice;
 
-describe('end of day (plain logic)', () => {
-  it('adds up jobs, money by method, owed, hours and miles for today only', () => {
-    const now = new Date(2026, 10, 12, 18).getTime();
-    const morning = new Date(2026, 10, 12, 8).getTime();
-    const done = { ...createJob(MATCH, { customer: 'A', address: '', phone: '', notes: '' }, { title: '' }, morning, 'a'), steps: { arrivedAt: morning, workDoneAt: morning + 3600_000 } } as Job;
-    const open = { ...createJob(MATCH, { customer: 'B', address: '', phone: '', notes: '' }, { title: '' }, morning, 'b'), steps: { arrivedAt: morning + 7200_000 } } as Job;
-    const old = createJob(MATCH, { customer: 'C', address: '', phone: '', notes: '' }, { title: '' }, morning - 3 * DAY, 'c');
-    const invoices = [
-      inv('1', morning, 50000, [
-        { id: 'p1', method: 'cash', amount: 20000, at: morning, reference: '' },
-        { id: 'p2', method: 'check', amount: 10000, at: morning, reference: '101' },
-      ]),
-      inv('2', morning, 30000, [{ id: 'p3', method: 'zelle', amount: 30000, at: morning, reference: '' }]),
-      inv('3', morning - DAY, 9999, [{ id: 'p4', method: 'cash', amount: 9999, at: morning - DAY, reference: '' }]),
-    ];
-    const shifts = [{ id: 's', start: morning, end: morning + 7.5 * 3600_000, odoStart: 1000, odoEnd: 1064, note: '', updatedAt: 0 }];
-    const s = daySummary({ jobs: [done, open, old], invoices, shifts, appointments: [], stock: { items: [item('x', { onHand: 0 })], suppliers: [], used: [{ id: 'u', itemId: 'x', name: 'X', qty: 2, at: morning }] } }, now);
-    expect(s).toMatchObject({ jobs: 2, jobsDone: 1, billed: 80000, checks: 1, taken: 60000, owed: 20000, ms: 7.5 * 3600_000, miles: 64, toOrder: 1, partsUsed: 2, onClock: false });
-    expect(s.byMethod).toEqual({ cash: 20000, check: 10000, cashapp: 0, venmo: 0, zelle: 30000 });
-    const text = dayText(s, 'Johnsons');
-    expect(text).toMatch(/Jobs: 1 of 2 done/);
-    expect(text).toMatch(/To deposit: \$300(\.00)?/);
-    expect(text).toMatch(/Miles: 64/);
-  });
-});
-
 describe('tech scorecard (plain logic)', () => {
   it('works out quotes won, ticket, callbacks and Better or Best per tech', () => {
     const t0 = new Date(2026, 10, 1).getTime();
@@ -682,31 +654,6 @@ describe('truck, job parts, wrap-up and scorecard screens', () => {
     // Ordering a part that isn't on the truck needs Odoo.
     await fireEvent.press(screen.getByTestId('job-parts-order'));
     expect(screen.getByTestId('job-parts-note')).toHaveTextContent(/Sign in to Odoo/);
-  });
-
-  it('wraps up the day from Today and closes it', async () => {
-    await AsyncStorage.clear();
-    const app = await renderApp('/');
-    await settle();
-    await fireEvent.press(screen.getByTestId('today-wrap-up'));
-    expect(app.getPathname()).toBe('/end-of-day');
-    expect(screen.getByTestId('eod-jobs')).toHaveTextContent(/no jobs today/);
-    expect(screen.getByTestId('eod-pending')).toHaveTextContent(/Everything is in Odoo/);
-    await fireEvent.press(screen.getByTestId('eod-close'));
-    await settle(3);
-    expect(screen.getByTestId('eod-closed')).toHaveTextContent(/Day closed at/);
-    // Signed out: the summary waits to go to Odoo.
-    expect(parseClosedDays(await AsyncStorage.getItem(DAY_CLOSE_STORAGE_KEY))).toMatchObject([{ toOdoo: true }]);
-  });
-
-  it('posts a closed day as a note on my employee record, and says when there is none', async () => {
-    const call = jest.fn(async (model: string, method: string) => (method === 'search' ? [31] : true));
-    const client = { session: { uid: 2 }, call } as unknown as OdooClient;
-    await postDaySummary(client, { text: 'Justin · Fri, Nov 13\nBilled: $1 <b>' });
-    expect(call).toHaveBeenCalledWith('hr.employee', 'search', [[['user_id', '=', 2]]], { limit: 1 });
-    expect(call).toHaveBeenCalledWith('hr.employee', 'message_post', [[31]], expect.objectContaining({ body: expect.stringContaining('Justin · Fri, Nov 13 · Billed: $1 <b>') }));
-    const none = { session: { uid: 3 }, call: async () => [] } as unknown as OdooClient;
-    await expect(postDaySummary(none, { text: 'x' })).rejects.toBeInstanceOf(NoEmployeeError);
   });
 
   it("shows this phone's scorecard when not signed in to Odoo", async () => {

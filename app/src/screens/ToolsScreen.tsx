@@ -23,7 +23,7 @@ import { currentFlavor } from '../flavor';
 
 /**
  * Everything that isn't a job, a sale or a customer. The week's numbers on
- * top, then what needs a look (low truck stock), the end-of-day button, the
+ * top, then what needs a look (low truck stock), the
  * four field tools as tiles, and the rest as grouped rows. Settings is the
  * gear in the header, so it is not a row here.
  */
@@ -71,7 +71,6 @@ export function ToolsScreen() {
       {badges.ready > 0 && !shopOnly ? <AlertBanner testID="parts-ready-alert" title={`${badges.ready} job order${badges.ready === 1 ? '' : 's'} ready at the warehouse`} detail="Pick them up, then tap Got it on the job" action="Jobs" onPress={() => router.push('/jobs')} /> : null}
       {low > 0 ? <AlertBanner testID="stock-alert" title={`Truck stock: ${low} low`} detail="Check what to reorder" action="Review" onPress={() => router.push('/stock')} /> : null}
       {owner && !picked && currentFlavor().id === 'fscrew' ? <AlertBanner testID="industry-nudge" title="Pick your industry" detail="It decides which tools your crew sees. Management > Industry" action="Choose" onPress={() => router.push('/manage')} /> : null}
-      {shopOnly ? null : <Action primary label="Wrap up the day" hint="Money to deposit, hours, miles, close the day" onPress={() => router.push('/end-of-day')} testID="tools-end-of-day" />}
 
       {mode === 'calc' && !shopOnly ? (
         <View style={styles.pair}>

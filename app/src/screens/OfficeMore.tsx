@@ -8,7 +8,7 @@ import { makeStyles } from '../lib/makeStyles';
 
 /**
  * The office-only More tab: the office areas, the price book, follow-up calls and Time and miles.
- * No spring or door tools, no truck, and no "Wrap up the day": those are for the field.
+ * No spring or door tools, no truck, and those are for the field.
  */
 export function OfficeMore() {
   const styles = useStyles();
