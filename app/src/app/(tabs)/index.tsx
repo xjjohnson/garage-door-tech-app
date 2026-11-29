@@ -18,7 +18,7 @@ import { makeStyles } from '../../lib/makeStyles';
 type View_ = 'week' | 'today' | 'map';
 const VIEWS: ChipOption<View_>[] = [
   { label: 'Week', value: 'week' },
-  { label: 'Today', value: 'today' },
+  { label: 'Home', value: 'today' },
   { label: 'Map', value: 'map' },
 ];
 
