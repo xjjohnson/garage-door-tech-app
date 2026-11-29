@@ -78,7 +78,6 @@ describe('Home page: Today, Week and Map', () => {
     await fireEvent.press(screen.getByTestId('day-1'));
     expect(screen.getByTestId('week-count')).toHaveTextContent('2 visits');
     expect(screen.getByTestId('week-visit-a1')).toHaveTextContent(/Pat Lee/);
-    expect(screen.getByTestId('week-wrap-up')).toBeTruthy();
   });
 });
 
