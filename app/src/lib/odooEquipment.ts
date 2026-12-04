@@ -12,9 +12,11 @@
  * Notes is replaced, so anything typed there in Odoo stays. Odoo without
  * the equipment app is skipped quietly.
  */
+import { addonHas } from './addonStatus';
 import { FollowUpSettings, warrantyFor, Warranty } from './followups';
 import { Invoice, invoiceNo, trackKey } from './invoices';
 import type { OdooClient } from './odoo';
+import { createOnce } from './addonCreate';
 
 type Caller = Pick<OdooClient, 'call'>;
 
@@ -26,6 +28,17 @@ export interface EquipmentItem {
   productId?: number;
   /** The lines the app writes in the notes. */
   lines: string[];
+  /** The same warranty as real dates (ISO days), written to the add-on's warranty fields when it is installed. */
+  warranty?: { start: string; partsEnd?: string; laborEnd?: string; source?: string };
+}
+
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The add-on's warranty fields for an item (start, ends, where it came from), or nothing. */
+export function warrantyVals(item: Pick<EquipmentItem, 'warranty'>): Record<string, unknown> {
+  const w = item.warranty;
+  if (!w || (!w.partsEnd && !w.laborEnd)) return {};
+  return { fs_crew_warranty_start: w.start, ...(w.partsEnd ? { fs_crew_parts_end: w.partsEnd } : {}), ...(w.laborEnd ? { fs_crew_labor_end: w.laborEnd } : {}), ...(w.source ? { fs_crew_warranty_source: w.source } : {}) };
 }
 
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -84,15 +97,18 @@ export async function sendEquipment(client: Caller, locationId: number, items: E
   const notesOf = (r: { notes?: unknown }) => (ready.htmlNotes ? fromHtml(plain(r.notes)) : plain(r.notes));
   let n = 0;
   const ids: number[] = [];
+  const real = addonHas('equipment_warranty');
   for (const item of items) {
     const match = there.find((r) => notesOf(r).includes(marker(item.key)));
     const text = mergeNotes(match ? notesOf(match) : '', item);
     const notes = ready.htmlNotes ? toHtml(text) : text;
     if (match) {
-      await client.call('fsm.equipment', 'write', [[match.id], { notes }]);
+      await client.call('fsm.equipment', 'write', [[match.id], { notes, ...(real ? warrantyVals(item) : {}) }]);
       ids.push(match.id);
     } else {
-      const made = (await client.call('fsm.equipment', 'create', [{ name: item.name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}) }])) as number;
+      const vals = { name: item.name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...(real ? warrantyVals(item) : {}) };
+      // With the add-on the item's own key rides on the record, so a resend after a lost reply never makes two.
+      const made = addonHas('app_ids') ? await createOnce(client, 'fsm.equipment', item.key, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
       if (typeof made === 'number') ids.push(made);
     }
     n += 1;
@@ -136,7 +152,9 @@ export function trackedKeys(inv: Pick<Invoice, 'lines' | 'createdAt' | 'warranty
 export function soldEquipment(inv: Pick<Invoice, 'id' | 'number' | 'odoo' | 'lines' | 'createdAt' | 'warranty' | 'source' | 'tier'>, settings: FollowUpSettings): EquipmentItem[] {
   const tracked = trackedKeys(inv);
   if (!tracked.length) return [];
-  const warranty = warrantyLines(warrantyFor(inv as Invoice, settings), invoiceNo(inv));
+  const wFor = warrantyFor(inv as Invoice, settings);
+  const warranty = warrantyLines(wFor, invoiceNo(inv));
+  const realWarranty = (w: Warranty | undefined): EquipmentItem['warranty'] => (w && (w.partsUntil || w.laborUntil) ? { start: isoDay(inv.createdAt), ...(w.partsUntil ? { partsEnd: isoDay(w.partsUntil) } : {}), ...(w.laborUntil ? { laborEnd: isoDay(w.laborUntil) } : {}), source: `Invoice ${invoiceNo(inv)}` } : undefined);
   const out: EquipmentItem[] = [];
   let i = -1;
   inv.lines.forEach((l) => {
@@ -144,7 +162,8 @@ export function soldEquipment(inv: Pick<Invoice, 'id' | 'number' | 'odoo' | 'lin
     i++;
     if (!tracked.includes(trackKey(l)) || !l.taxable || !isTrackable(l.label)) return;
     const own = inv.warranty?.partMonths?.[trackKey(l)];
-    const lineWarranty = own === undefined ? warranty : warrantyLines(warrantyFor({ ...(inv as Invoice), warranty: { ...inv.warranty, partsMonths: own } }, settings), invoiceNo(inv));
+    const lineW = own === undefined ? wFor : warrantyFor({ ...(inv as Invoice), warranty: { ...inv.warranty, partsMonths: own } }, settings);
+    const lineWarranty = own === undefined ? warranty : warrantyLines(lineW, invoiceNo(inv));
     const units = Math.min(MAX_PER_LINE, Math.max(1, Math.round(l.qty ?? 1)));
     for (let u = 0; u < units; u++) {
       out.push({
@@ -152,6 +171,7 @@ export function soldEquipment(inv: Pick<Invoice, 'id' | 'number' | 'odoo' | 'lin
         name: units > 1 ? `${l.label} ${u + 1}` : l.label,
         ...(l.productId ? { productId: l.productId } : {}),
         lines: [`Sold: ${dateOf(inv.createdAt)} (invoice ${invoiceNo(inv)})`, ...lineWarranty],
+        ...(realWarranty(lineW) ? { warranty: realWarranty(lineW) } : {}),
       });
     }
   });

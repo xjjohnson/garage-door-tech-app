@@ -7,6 +7,7 @@ import { CompanyProfile, ProfileKey, htmlToText, readProfile, writeProfile } fro
 import { TermsPage } from './OfficeExtras';
 import { QrCode } from '../components/QrCode';
 import { Business, payLinks } from '../lib/invoices';
+import { needsCopyToAddon } from '../lib/odooSettings';
 import { onSaveStatus, queueBusiness, saveStatus } from '../lib/settingsSync';
 import { isOwner } from '../lib/scorecard';
 import { useInvoices } from '../lib/useInvoices';
@@ -244,6 +245,12 @@ export function BusinessScreen() {
       {signedIn && owner === true ? (
         <Pressable onPress={() => queueBusiness(business)} accessibilityRole="button" testID="business-save-odoo" style={styles.save}>
           <Text style={styles.label}>Save payment details to Odoo now</Text>
+        </Pressable>
+      ) : null}
+      {signedIn && owner === true && needsCopyToAddon(business) ? (
+        <Pressable onPress={() => queueBusiness(business)} accessibilityRole="button" testID="business-copy-addon" style={styles.save}>
+          <Text style={styles.label}>Copy these to the FS Crew add-on</Text>
+          <Text style={styles.note}>The add-on's Business settings form in Odoo is missing some of what this phone has. Nothing is copied until you tap.</Text>
         </Pressable>
       ) : null}
       {signedIn && owner === true && saveNote.state !== 'idle' ? (

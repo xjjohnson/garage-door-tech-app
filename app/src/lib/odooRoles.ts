@@ -136,6 +136,14 @@ function rolesOf(held: Set<number>, ids: Record<string, number>, addon?: AddonRo
 
 /** Whether the signed-in user is an Odoo administrator, the only one who may change roles. */
 export async function canChangeRoles(c: Client): Promise<boolean> {
+  // With the add-on's role call, an Owner may give out roles too, not only an Odoo administrator.
+  if (addonHas('set_roles')) {
+    try {
+      if ((await c.call('res.users', 'has_group', [[c.session.uid], 'fs_crew.group_owner'])) === true) return true;
+    } catch {
+      // Then the administrator check below.
+    }
+  }
   try {
     if ((await c.call('res.users', 'has_group', [[c.session.uid], ADMIN])) === true) return true;
   } catch {
@@ -172,6 +180,7 @@ export async function listPeople(c: Client, addon?: AddonRole[]): Promise<Person
 export async function saveRoles(c: Client, personId: number, asked: Roles, addon?: AddonRole[]): Promise<Roles> {
   const want: Roles = asked;
   if (!(await canChangeRoles(c))) throw new Error('Only an Odoo administrator can change roles.');
+  if (addon && addonHas('set_roles')) return saveRolesThroughAddon(c, personId, want, addon);
   const ids = await groupIds(c, allGroups(addon));
   const field = await groupField(c);
   const [now] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
@@ -211,6 +220,34 @@ export async function saveRoles(c: Client, personId: number, asked: Roles, addon
   const [after] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
   const got = rolesOf(new Set(Array.isArray(after?.[field]) ? (after![field] as number[]) : []), ids, addon);
   for (const r of ROLE_INFO) if (got[r.id] !== want[r.id] && !(r.id === 'dispatch' && got.owner)) throw new Error(`Odoo did not keep the ${r.label} change. Check the user in Odoo's Settings, Users.`);
+  return got;
+}
+
+/**
+ * Gives the roles through the add-on's own call (res.users.fs_crew_set_roles): it sets exactly the six FS Crew
+ * groups and nothing else, and an Owner may use it. A role still held through an older Odoo group that was
+ * switched off is taken away too when the signed-in user is an administrator, as before.
+ */
+async function saveRolesThroughAddon(c: Client, personId: number, want: Roles, addon: AddonRole[]): Promise<Roles> {
+  const keys = ROLE_IDS.filter((k) => want[k]);
+  const back = (await c.call('res.users', 'fs_crew_set_roles', [personId, keys])) as unknown;
+  const mine = new Set(Array.isArray(back) ? back.filter((x): x is string => typeof x === 'string') : keys);
+  const ids = await groupIds(c, allGroups(addon));
+  const field = await groupField(c);
+  const [now] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
+  const held = new Set(Array.isArray(now?.[field]) ? (now![field] as number[]) : []);
+  const cmds: [number, number][] = [];
+  const isAdmin = await c.call('res.users', 'has_group', [[c.session.uid], ADMIN]).then((r) => r === true, () => false);
+  if (isAdmin) {
+    for (const r of ROLE_INFO) if (!want[r.id]) for (const x of r.remove) if (ids[x] !== undefined && held.has(ids[x]!)) cmds.push([3, ids[x]!]);
+    if (cmds.length) await c.call('res.users', 'write', [[personId], { [field]: cmds }]);
+  }
+  const [after] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
+  const got = rolesOf(new Set(Array.isArray(after?.[field]) ? (after![field] as number[]) : []), ids, addon);
+  for (const r of ROLE_INFO) {
+    if (want[r.id] && !mine.has(r.id)) throw new Error(`Odoo did not keep the ${r.label} change. Check the user in Odoo's Settings, Users.`);
+    if (!want[r.id] && got[r.id] && isAdmin && !(r.id === 'dispatch' && got.owner)) throw new Error(`Odoo did not keep the ${r.label} change. Check the user in Odoo's Settings, Users.`);
+  }
   return got;
 }
 

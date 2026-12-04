@@ -7,7 +7,7 @@ import { PageError, RowItem, RowList, usePageRows } from '../components/DeptRows
 import { callLink, textLink } from '../lib/deptActions';
 import type { DeptLimits } from '../lib/deptLimits';
 import type { OdooClient } from '../lib/odoo';
-import { ActivityRow, Covered, finishActivity, findCustomers, logComplaint, openComplaints, recentCallbacks, warrantyList, DAY_MS } from '../lib/odooOffice';
+import { ActivityRow, Covered, dismissRow, finishRow, findCustomers, logComplaint, openComplaints, recentCallbacks, warrantyList, DAY_MS } from '../lib/odooOffice';
 import { sp } from '../theme';
 
 const open = (url: string | undefined) => url && Linking.openURL(url).catch(() => undefined);
@@ -35,12 +35,13 @@ export function ActivityList({ client, load, empty, doneLabel, testID, textBody 
       data?.list.map((a) => {
         const phone = data.phones.get(a.partnerId) ?? '';
         return {
-          key: `act-${a.id}`,
+          key: `act-${a.record ?? 'todo'}-${a.id}`,
           title: a.customer || 'Customer',
           sub: a.summary,
           lines: [[a.due ? `Due ${dateText(a.due)}` : '', a.who].filter(Boolean).join(' · ')].filter(Boolean),
           actions: [
-            { label: doneLabel, primary: true, onPress: () => void run('done', async () => { await finishActivity(client, a.id); reload(); return `${doneLabel}: ${a.summary}`; }) },
+            { label: a.record === 'offer' ? 'Mark sold' : doneLabel, primary: true, onPress: () => void run('done', async () => { await finishRow(client, a); reload(); return `${a.record === 'offer' ? 'Mark sold' : doneLabel}: ${a.summary}`; }) },
+            ...(a.record === 'offer' ? [{ label: 'Dismiss', onPress: () => void run('dismiss', async () => { await dismissRow(client, a); reload(); return `Dismissed: ${a.summary}`; }) }] : []),
             ...(callLink(phone) ? [{ label: 'Call', onPress: () => open(callLink(phone)) }] : []),
             ...(textBody && textLink(phone, 'x') ? [{ label: 'Text', onPress: () => open(textLink(phone, textBody(a))) }] : []),
           ],

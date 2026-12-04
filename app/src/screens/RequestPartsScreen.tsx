@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { newRequestId } from '../lib/addonStatus';
 import { Pressable, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
@@ -42,6 +43,8 @@ export function RequestPartsScreen({ now = Date.now }: { now?: () => number }) {
   const [days, setDays] = useState(1);
   const [note, setNote] = useState('');
   const [sent, setSent] = useState(false);
+  // One id for this request: a resend after a lost reply finds the first one instead of making a second.
+  const appId = useRef(newRequestId('parts'));
 
   useEffect(() => {
     if (!client || cust || noJob || typeof client.listJobs !== 'function') return;
@@ -171,13 +174,14 @@ export function RequestPartsScreen({ now = Date.now }: { now?: () => number }) {
         testID="parts-send"
         onPress={() =>
           run('send', async () => {
-            await requestParts(client, cust!.id, parts, needed, job ? `For job ${job.name}${job.address ? ` (${job.address})` : ''}.\n${note}` : note, byText);
+            await requestParts(client, cust!.id, parts, needed, job ? `For job ${job.name}${job.address ? ` (${job.address})` : ''}.\n${note}` : note, byText, appId.current);
+            appId.current = newRequestId('parts');
             setSent(true);
             return `Request for ${cust!.name} saved in Odoo.`;
           })
         }
       />
-      <Meta>Saved in Odoo as a to-do on the customer. The buyer orders it. Nothing is ordered from here.</Meta>
+      <Meta>Saved in Odoo for the customer. The buyer orders it. Nothing is ordered from here.</Meta>
     </View>
   );
 }

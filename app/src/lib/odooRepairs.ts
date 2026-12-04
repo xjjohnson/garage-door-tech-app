@@ -6,6 +6,7 @@
  * this was switched on. Kept free of React.
  */
 import type { Inspection, Repair } from './inspection';
+import { addonHas } from './addonStatus';
 import type { OdooClient } from './odoo';
 import { createManualFollowUp } from './odooFollowUps';
 import { REPAIR } from './odooOffice';
@@ -57,6 +58,12 @@ export async function offerUnsoldRepairs(client: Caller, partnerId: number, job:
     const key = marker(job.id, r.id);
     const found = (await client.call('mail.activity', 'search', [[['res_model', '=', 'res.partner'], ['res_id', '=', partnerId], ['note', 'ilike', key]]], { limit: 1 })) as number[];
     if (found[0]) continue;
+    if (addonHas('repair_offers')) {
+      // A real offer, one per job repair: the add-on refuses a second one for the same pair, so sending an invoice twice is safe.
+      const res = (await client.call('fs_crew.repair.offer', 'fs_crew_offer_once', [job.id, r.id, { name: r.label, where: r.where, partner_id: partnerId, due_date: new Date(now + 7 * 86_400_000).toISOString().slice(0, 10), user_id: client.session.uid }])) as { created?: boolean };
+      if (res?.created) made++;
+      continue;
+    }
     await createManualFollowUp(client, partnerId, { title: `${REPAIR} ${r.label}${r.where ? ` (${r.where})` : ''}`, note: key, due: now + 7 * 86_400_000 });
     made++;
   }

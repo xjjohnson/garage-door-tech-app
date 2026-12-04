@@ -89,11 +89,25 @@ export async function readAddonBusiness(client: Caller): Promise<AddonBusiness |
   if (!addonHas('business_settings')) return null;
   try {
     const b = parseAddonBusiness(await client.call('res.company', 'fs_crew_business', []));
+    if (b) lastReal = b;
     if (b) reminders = { on: b.remindersOn, followUpMonths: b.followUpMonths, warrantyNoticeDays: b.warrantyNoticeDays };
     return b;
   } catch {
     return null;
   }
+}
+
+/** What the add-on last said, so the screen can tell when it is blank but the phone has values. */
+let lastReal: AddonBusiness | null = null;
+
+const COPY_KEYS = ['cashtag', 'venmo', 'zelle', 'reviewUrl', 'textOnMyWay', 'textEta', 'textConfirm', 'textReview', 'planHeading', 'paymentsHeading'] as const;
+
+/** Whether the owner has details on this phone that the add-on's form does not have yet (nothing is copied until they tap). */
+export function needsCopyToAddon(b: Business): boolean {
+  if (!lastReal || !addonHas('owner_settings')) return false;
+  const real = lastReal as unknown as Record<string, string>;
+  const mine = b as unknown as Record<string, string | undefined>;
+  return COPY_KEYS.some((k) => !(real[k] ?? '').trim() && !!(mine[k] ?? '').trim());
 }
 
 const pctPreset = (p: number): DiscountPreset => ({ label: `${p}%`, pct: p });

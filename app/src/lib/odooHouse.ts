@@ -7,6 +7,7 @@
  * fields_get lists are read, so an older Odoo just shows less. Kept free of
  * React; the client is passed in.
  */
+import { addonHas } from './addonStatus';
 import type { OdooClient } from './odoo';
 import { odooTime } from './odoo';
 import { addressParts } from './geocode';
@@ -76,6 +77,19 @@ const parseDay = (t: string): number | undefined => {
   const ms = Date.parse(`${t} 12:00:00`);
   return Number.isNaN(ms) ? undefined : ms;
 };
+
+const END_FIELDS = ['fs_crew_parts_end', 'fs_crew_labor_end'];
+
+/** The add-on's warranty fields to read, when it is installed and this Odoo has them. */
+const warrantyFields = (eqFields: string[]): string[] => (addonHas('equipment_warranty') ? END_FIELDS.filter((f) => eqFields.includes(f)) : []);
+
+/** The warranty end dates from the add-on's real fields (they come first); the notes fill in only what the fields leave empty. */
+export function withRealWarranty<T extends Pick<HouseEquipment, 'partsUntil' | 'laborUntil'>>(r: Record<string, unknown>, from: T): T {
+  const day = (v: unknown) => (typeof v === 'string' && v.length >= 10 ? parseDay(v.slice(0, 10)) : undefined);
+  const parts = day(r.fs_crew_parts_end);
+  const labor = day(r.fs_crew_labor_end);
+  return { ...from, ...(parts !== undefined ? { partsUntil: parts } : {}), ...(labor !== undefined ? { laborUntil: labor } : {}) };
+}
 
 /** One equipment record's notes as lines to show, with the warranty dates pulled out. The app's own markers are dropped. */
 export function readEquipmentNotes(notes: string): Pick<HouseEquipment, 'lines' | 'partsUntil' | 'laborUntil'> {
@@ -159,8 +173,8 @@ export async function fetchHouseHistory(c: Caller, locationId: number, exceptOrd
   const [eqFields, orderFields] = await Promise.all([fieldsOf(c, 'fsm.equipment'), fieldsOf(c, 'fsm.order')]);
   let equipment: HouseEquipment[] = [];
   if (eqFields?.includes('location_id') && eqFields.includes('name')) {
-    const rows = (await c.call('fsm.equipment', 'search_read', [[['location_id', '=', locationId]]], { fields: ['name', ...(eqFields.includes('notes') ? ['notes'] : [])], order: 'id asc', limit: 100 })) as Record<string, unknown>[];
-    equipment = rows.map((r) => ({ id: r.id as number, name: str(r.name) || `#${r.id}`, ...readEquipmentNotes(str(r.notes)) })).filter((e) => isTrackable(e.name));
+    const rows = (await c.call('fsm.equipment', 'search_read', [[['location_id', '=', locationId]]], { fields: ['name', ...(eqFields.includes('notes') ? ['notes'] : []), ...warrantyFields(eqFields)], order: 'id asc', limit: 100 })) as Record<string, unknown>[];
+    equipment = rows.map((r) => withRealWarranty(r, { id: r.id as number, name: str(r.name) || `#${r.id}`, ...readEquipmentNotes(str(r.notes)) })).filter((e) => isTrackable(e.name));
   }
   let visits: HouseVisit[] = [];
   if (orderFields?.includes('location_id')) {
@@ -221,6 +235,6 @@ export async function fetchCustomerEquipment(c: Caller, partnerId: number): Prom
   if (!eqFields?.includes('location_id') || !eqFields.includes('name')) return [];
   const locs = (await c.call('fsm.location', 'search_read', [['|', ['partner_id', '=', partnerId], ['owner_id', '=', partnerId]]], { fields: ['name'], limit: 200 })) as { id: number }[];
   if (locs.length === 0) return [];
-  const rows = (await c.call('fsm.equipment', 'search_read', [[['location_id', 'in', locs.map((l) => l.id)]]], { fields: ['name', ...(eqFields.includes('notes') ? ['notes'] : [])], order: 'id asc', limit: 100 })) as Record<string, unknown>[];
-  return rows.map((r) => ({ id: r.id as number, name: str(r.name) || `#${r.id}`, ...readEquipmentNotes(str(r.notes)) })).filter((e) => isTrackable(e.name));
+  const rows = (await c.call('fsm.equipment', 'search_read', [[['location_id', 'in', locs.map((l) => l.id)]]], { fields: ['name', ...(eqFields.includes('notes') ? ['notes'] : []), ...warrantyFields(eqFields)], order: 'id asc', limit: 100 })) as Record<string, unknown>[];
+  return rows.map((r) => withRealWarranty(r, { id: r.id as number, name: str(r.name) || `#${r.id}`, ...readEquipmentNotes(str(r.notes)) })).filter((e) => isTrackable(e.name));
 }

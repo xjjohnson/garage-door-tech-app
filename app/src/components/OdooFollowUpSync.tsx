@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { followUpId, followUps } from '../lib/followups';
 import { log } from '../lib/log';
+import { addonHas } from '../lib/addonStatus';
+import { addonReminders, readAddonBusiness } from '../lib/odooSettings';
 import { activitiesReady, activityWindow, ACTIVITY_BATCH, completeActivity, ensureActivity, liveActivities } from '../lib/odooFollowUps';
 import { onSyncNow } from '../lib/syncNow';
 import { useAppForeground } from '../lib/useAppForeground';
@@ -53,7 +55,12 @@ export function OdooFollowUpSync({ now = Date.now }: { now?: () => number }) {
         }
       }
 
-      // 2. New activities for follow-ups due soon, a few a pass.
+      // 2. New activities for follow-ups due soon, a few a pass. With the add-on's reminders switched on, Odoo makes the to-dos
+      // itself each night, so the phone stops making its own (the ones already made are left alone and still completed above).
+      if (addonHas('reminders')) {
+        await readAddonBusiness(client);
+        if (addonReminders().on) return;
+      }
       const due = activityWindow(followUps(I.invoices, F.settings, I.business, t, F.dismissed), t).filter((f) => !F.activities[followUpId(f.kind, f.invoice)]);
       let made = 0;
       for (const f of due) {
