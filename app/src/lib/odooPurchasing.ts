@@ -151,7 +151,7 @@ async function orderLinkVals(client: OdooClient, orderId: number): Promise<Recor
  */
 export const NO_VENDOR_MESSAGE = 'This part has no vendor in Odoo yet. Pick one to order it from.';
 
-export async function orderPartForJob(client: OdooClient, part: { productId: number; name: string; qty: number }, order: { id: number; name: string }, vendorId?: number): Promise<{ id: number; name: string; reused: boolean }> {
+export async function orderPartForJob(client: OdooClient, part: { productId: number; name: string; qty: number }, order: { id?: number; name: string }, vendorId?: number): Promise<{ id: number; name: string; reused: boolean }> {
   const [p] = (await client.call('product.product', 'read', [[part.productId]], { fields: ['product_tmpl_id', 'standard_price'] })) as { product_tmpl_id?: unknown; standard_price?: unknown }[];
   const tmpl = m2o(p?.product_tmpl_id)?.[0];
   const prices = tmpl ? (await vendorPrices(client, [tmpl])).get(tmpl) ?? [] : [];

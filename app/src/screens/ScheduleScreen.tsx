@@ -19,6 +19,10 @@ import { addDays, Appointment, dayLabel, formatTime, freeGaps, mapsLink, onDay, 
 import { useFsmTemplates } from '../lib/useFsmTemplates';
 import { useCustomers } from '../lib/useCustomers';
 import { useTech } from '../lib/useDepartments';
+import { useOdoo } from '../lib/useOdoo';
+import type { OdooTask, OdooUser } from '../lib/odoo';
+import { WorkerPicks } from '../components/WorkerPicks';
+import { busyAt, lanesOf, loadLine, suggestWorker } from '../lib/workerLoad';
 import { useInvoices } from '../lib/useInvoices';
 import { useJobs } from '../lib/useJobs';
 import { NewAppointment, useSchedule } from '../lib/useSchedule';
@@ -261,6 +265,38 @@ function BookSheet({
   const templates = useFsmTemplates();
   const what = templates.length ? templates.map((t) => t.name) : WHAT_FALLBACK;
   useEffect(() => setA(withWindow(value)), [value]);
+  // Dispatch picks who the visit goes to, the way Dispatch's Assign sheet does: each worker with their free time and job count that day.
+  const { client } = useOdoo();
+  const isTech = useTech();
+  const dayStart = a ? startOfDay(a.start) : 0;
+  const [crew, setCrew] = useState<OdooUser[]>([]);
+  const [dayJobs, setDayJobs] = useState<OdooTask[]>([]);
+  const canPick = !!client && client.session.kind === 'oca' && !isTech;
+  useEffect(() => {
+    if (!canPick || !client || !value) return;
+    let live = true;
+    client.techs().then((w) => live && setCrew(w)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [canPick, client, !!value]);
+  useEffect(() => {
+    if (!canPick || !client || !dayStart) return;
+    let live = true;
+    client.jobsBetween(dayStart, addDays(dayStart, 1)).then((j) => live && setDayJobs(j)).catch(() => live && setDayJobs([]));
+    return () => {
+      live = false;
+    };
+  }, [canPick, client, dayStart]);
+  const crewLanes = useMemo(() => lanesOf(crew, dayJobs), [crew, dayJobs]);
+  const crewBusy = (id: number) => busyAt(crewLanes, id, a?.start, a?.minutes ?? 60);
+  const crewSuggested = suggestWorker(crew, crewLanes, crewBusy);
+  const crewMe = client?.session.me ?? 0;
+  const crewDefault = crew.some((w) => w.id === crewMe) ? crewMe : crewSuggested;
+  // A new visit starts on me (a worker) or the best free worker; one being moved keeps whoever has it until another is picked.
+  useEffect(() => {
+    if (canPick && !editing && crewDefault && a && a.techId === undefined) setA((p) => (p && p.techId === undefined ? { ...p, techId: crewDefault } : p));
+  }, [canPick, editing, crewDefault, a?.techId === undefined]);
   if (!a) return null;
   const set = (patch: Partial<NewAppointment>) => setA((p) => (p ? { ...p, ...patch } : p));
   const day = startOfDay(a.start);
@@ -313,6 +349,12 @@ function BookSheet({
                 );
               })}
             </View>
+            {canPick && crew.length > 0 ? (
+              <>
+                <SectionTitle>Who goes</SectionTitle>
+                <WorkerPicks techs={crew} me={crewMe} value={a.techId ?? -1} onChange={(techId) => set({ techId })} line={(id) => loadLine(crewLanes, id, crewBusy(id), id === crewSuggested && id !== a.techId)} suggested={crewSuggested} testID="book-who" />
+              </>
+            ) : null}
             <SectionTitle>Arrival window</SectionTitle>
             <ChipRow options={WINDOWS} value={a.windowMinutes ?? DEFAULT_WINDOW} onChange={(windowMinutes) => set({ windowMinutes })} scroll testID="book-window" />
             <SectionTitle>How long</SectionTitle>

@@ -9,6 +9,8 @@ import { Icon } from '../components/Icon';
 import { smsLink } from '../lib/jobSteps';
 import { OdooClient, OdooError, OdooTask, OdooUser } from '../lib/odoo';
 import { doubleBooked, lateJobs } from '../lib/dispatchAlerts';
+import { WorkerPicks } from '../components/WorkerPicks';
+import { busyAt, jobEnd, lanesOf, loadLine, suggestWorker, type Lane } from '../lib/workerLoad';
 import { addDays, dayLabel, formatTime, slotsFor, startOfDay } from '../lib/schedule';
 import { useInvoices } from '../lib/useInvoices';
 import { useOdoo } from '../lib/useOdoo';
@@ -68,7 +70,7 @@ function listFor(client: OdooClient, part: Part, now: number): Promise<OdooTask[
 }
 
 const SHOWN = 5;
-const endOf = (t: OdooTask) => (t.start ?? 0) + (t.minutes ?? 60) * 60000;
+const endOf = jobEnd;
 
 /**
  * Jobs › Team: the dispatch board. Field Service orders nobody has yet, then
@@ -121,14 +123,7 @@ export function DispatchScreen({ now = Date.now, part = 'all' }: { now?: () => n
     load();
   }, [load]);
 
-  const lanes = useMemo(
-    () =>
-      techs.map((w) => {
-        const jobs = dayJobs.filter((t) => t.assignees.includes(w.id)).sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
-        return { w, jobs, freeAt: jobs.length ? Math.max(...jobs.map(endOf)) : undefined };
-      }),
-    [techs, dayJobs],
-  );
+  const lanes = useMemo(() => lanesOf(techs, dayJobs), [techs, dayJobs]);
 
   // Jobs for the chosen day first (by time), then the ones with no date or another day.
   const unassigned = useMemo(() => {
@@ -335,7 +330,7 @@ function AssignSheet({
   techs: OdooUser[];
   me: number;
   canTime: boolean;
-  lanes: { w: OdooUser; jobs: OdooTask[]; freeAt?: number }[];
+  lanes: Lane[];
   now: number;
   onCancel: () => void;
   onSave: (task: OdooTask, techId: number, start: number | undefined, text: boolean) => void;
@@ -347,13 +342,9 @@ function AssignSheet({
   const when = start || undefined;
   const laneOf = (id: number) => lanes.find((l) => l.w.id === id);
   // A worker is busy when another of their jobs overlaps the time being picked.
-  const busyAt = (id: number) => {
-    if (!when) return false;
-    const mins = (task.minutes ?? 60) * 60000;
-    return (laneOf(id)?.jobs ?? []).some((j) => j.id !== task.id && (j.start ?? 0) < when + mins && endOf(j) > when);
-  };
+  const busy = (id: number) => busyAt(lanes, id, when, task.minutes ?? 60, task.id);
   // Suggest the free worker with the fewest jobs that day.
-  const suggested = [...techs].filter((w) => !busyAt(w.id)).sort((a, b) => (laneOf(a.id)?.jobs.length ?? 0) - (laneOf(b.id)?.jobs.length ?? 0))[0]?.id;
+  const suggested = suggestWorker(techs, lanes, busy);
   const [tech, setTech] = useState<number>(task.assignees[0] ?? suggested ?? techs[0]?.id ?? 0);
   const name = tech === 0 ? '' : techs.find((w) => w.id === tech)?.name ?? '';
   const reported = task.notes
@@ -361,12 +352,7 @@ function AssignSheet({
     .filter((l) => !l.trim().startsWith('App job '))
     .join(' ')
     .trim();
-  const line = (id: number) => {
-    const l = laneOf(id);
-    const n = l?.jobs.length ?? 0;
-    const free = busyAt(id) ? 'Busy at that time' : n === 0 ? 'Free all day' : `Free after ${formatTime(l!.freeAt!)}`;
-    return `${free} · ${n} job${n === 1 ? '' : 's'}${id === suggested && !task.assignees.includes(id) ? ' · suggested' : ''}`;
-  };
+  const line = (id: number) => loadLine(lanes, id, busy(id), id === suggested && !task.assignees.includes(id));
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
       <View style={styles.backdrop}>
@@ -383,30 +369,7 @@ function AssignSheet({
                 {reported}
               </Text>
             ) : null}
-            <View style={styles.picks} testID="dispatch-sheet-techs">
-              {techs.map((w) => {
-                const on = tech === w.id;
-                return (
-                  <Pressable key={w.id} onPress={() => setTech(w.id)} accessibilityRole="radio" accessibilityState={{ selected: on }} style={({ pressed }) => [styles.pick, w.id === suggested && styles.pickSug, on && styles.pickOn, pressed && styles.pressed]}>
-                    <Text style={styles.avatar}>{w.name.trim().split(/\s+/).slice(0, 2).map((x) => x[0]?.toUpperCase() ?? '').join('')}</Text>
-                    <View style={styles.grow}>
-                      <Text style={styles.pickName}>{`${w.id === me ? 'Me' : w.name}`}</Text>
-                      <Text style={styles.cardSub}>{line(w.id)}</Text>
-                    </View>
-                    {on ? <Icon name="check" size={22} color={colors.selected} /> : null}
-                  </Pressable>
-                );
-              })}
-              {/* Only a job that has a worker can have the worker taken off. */}
-              {task.assignees.length > 0 ? (
-                <Pressable onPress={() => setTech(0)} accessibilityRole="radio" accessibilityState={{ selected: tech === 0 }} style={({ pressed }) => [styles.pick, tech === 0 && styles.pickOn, pressed && styles.pressed]}>
-                  <View style={styles.grow}>
-                    <Text style={styles.pickName}>No one (unassign)</Text>
-                  </View>
-                  {tech === 0 ? <Icon name="check" size={22} color={colors.selected} /> : null}
-                </Pressable>
-              ) : null}
-            </View>
+            <WorkerPicks techs={techs} me={me} value={tech} onChange={setTech} line={line} suggested={task.assignees.includes(suggested ?? -1) ? undefined : suggested} none={task.assignees.length > 0 ? 'No one (unassign)' : undefined} testID="dispatch-sheet-techs" />
             {canTime && tech !== 0 ? (
               <>
                 <Text style={styles.label}>Start, {dayLabel(day, now)}</Text>

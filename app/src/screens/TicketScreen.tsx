@@ -198,7 +198,11 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
     setOrdering(p.lineId);
     setOrderMsg('');
     try {
-      const po = await orderPartForJob(client, { productId: line.productId, name: line.name, qty: p.qty }, ticket.order, vendorId);
+      const po = await orderPartForJob(client, { productId: line.productId, name: line.name, qty: p.qty },
+        // The link is to the job's Field Service order. The quotation's id is a different table and Odoo refuses it.
+        { name: ticket.order.name, id: job.odooJob?.model === 'fsm.order' ? job.odooJob.id : undefined },
+        vendorId,
+      );
       setNeedVendor(null);
       setOrderMsg(`${po.reused ? 'Added to' : 'Made'} draft purchase order ${po.name} in Odoo. It isn't sent until you confirm it.`);
     } catch (e) {

@@ -158,7 +158,7 @@ const describe = (job: JobForOdoo) => [job.what, job.notes.trim(), jobMarker(job
  * this user (it's on their schedule) when they're a worker; one without stays
  * unassigned, for whoever dispatches.
  */
-export async function createOdooJob(c: Client, partnerId: number, job: JobForOdoo, visit?: Pick<Appointment, 'start' | 'minutes' | 'windowMinutes'>): Promise<OdooJobRef> {
+export async function createOdooJob(c: Client, partnerId: number, job: JobForOdoo, visit?: Pick<Appointment, 'start' | 'minutes' | 'windowMinutes' | 'techId'>): Promise<OdooJobRef> {
   const s = c.session;
   const found = await findOdooJob(c, job.jobId);
   if (found) return found;
@@ -169,9 +169,11 @@ export async function createOdooJob(c: Client, partnerId: number, job: JobForOdo
     const template = await templateNamed(c, job.what);
     const vals: Record<string, unknown> = { location_id, ...(template ? templateVals(c, template, !!visit) : {}), ...visitVals(c, visit) };
     if (has(c, 'description') && describe(job)) vals.description = describe(job);
-    if (visit && s.me) {
-      vals.person_id = s.me;
-      Object.assign(vals, await vehicleVals(c, s.me));
+    // The worker dispatch picked, else the person booking it.
+    const who = visit?.techId || s.me;
+    if (visit && who) {
+      vals.person_id = who;
+      Object.assign(vals, await vehicleVals(c, who));
     }
     // With the add-on, the phone's own job id rides on the record, so a resend after a lost reply finds it instead of making a second.
     const id = addonHas('app_ids') ? await createOnce(c, 'fsm.order', job.jobId, vals) : ((await c.call('fsm.order', 'create', [vals])) as number);
@@ -214,8 +216,10 @@ export async function partnerFor(c: Pick<OdooClient, 'partners' | 'createPartner
 }
 
 /** Sends a changed visit time to the Odoo job. */
-export async function writeVisit(c: Client, ref: OdooJobRef, visit: Pick<Appointment, 'start' | 'minutes' | 'windowMinutes'>): Promise<void> {
+export async function writeVisit(c: Client, ref: OdooJobRef, visit: Pick<Appointment, 'start' | 'minutes' | 'windowMinutes' | 'techId'>): Promise<void> {
   const vals = visitVals(c, visit);
+  // Only when dispatch picked someone; otherwise whoever has the job keeps it.
+  if (c.session.kind === 'oca' && visit.techId) vals.person_id = visit.techId;
   // Choosing "no window" on this visit takes the window off the order too, so it doesn't come back when Odoo is read.
   if (c.session.kind === 'oca' && visit.windowMinutes === 0 && has(c, 'request_early') && has(c, 'request_late')) Object.assign(vals, { request_early: false, request_late: false });
   if (Object.keys(vals).length) await c.call(ref.model, 'write', [[ref.id], vals]);

@@ -136,12 +136,12 @@ export function mergeAddonChecklist(base: Checklist, raw: unknown): Checklist {
   return out;
 }
 
-/** The checklist: the add-on's when it is installed (a part it has no lines for keeps the other list), else the surveys'. */
+/** The checklist: the surveys' when they are set up in Odoo (they work well, so they stay in charge), else the add-on's when it is installed, else null for the built-in list. */
 export async function fetchChecklist(client: Caller): Promise<Checklist | null> {
   const base = await fetchSurveyChecklist(client);
-  if (!addonHas('checklist')) return base;
+  if (base || !addonHas('checklist')) return base;
   try {
-    return mergeAddonChecklist(base ?? BUILT_IN_CHECKLIST, await client.call('fs_crew.checklist.item', 'fs_crew_checklist', []));
+    return mergeAddonChecklist(BUILT_IN_CHECKLIST, await client.call('fs_crew.checklist.item', 'fs_crew_checklist', []));
   } catch {
     return base;
   }

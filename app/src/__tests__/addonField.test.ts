@@ -188,7 +188,7 @@ describe('checklist, truck and business copy', () => {
     expect(mergeAddonChecklist(BUILT_IN_CHECKLIST, null)).toBe(BUILT_IN_CHECKLIST);
   });
 
-  it('reads the checklist from the add-on, and falls back to the surveys when it fails', async () => {
+  it('reads the checklist from the add-on when the surveys are not set up, and uses the built-in list when it fails', async () => {
     setAddonForTests({ features: ALL });
     const ok = rec((m) => (m === 'fs_crew.checklist.item' ? { astm: [{ id: 'a1', label: 'A', scale: 'gfp' }] } : []));
     expect((await fetchChecklist(ok as never))?.astm.map((i) => i.id)).toEqual(['a1']);
