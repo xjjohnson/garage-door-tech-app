@@ -230,4 +230,19 @@ describe('links on the Field Service order', () => {
     expect((await orderPartForJob(picked.client, { productId: 1, name: 'Genie Keypad', qty: 1 }, { id: 4, name: 'FO4' }, 77)).id).toBe(91);
     expect(picked.calls.find((c) => c.model === 'purchase.order' && c.method === 'create')!.args[0]).toMatchObject({ partner_id: 77 });
   });
+  it('does not tie the order to anything when the job has no Field Service order (the quotation id is a different table)', async () => {
+    const f = fake((c) => {
+      if (c.model === 'product.product') return [{ product_tmpl_id: [3, 'Keypad'] }];
+      if (c.model === 'product.supplierinfo') return [{ id: 1, product_tmpl_id: [3, 'Keypad'], partner_id: [40, 'Acme'], price: 55, min_qty: 1, product_code: '', delay: 2 }];
+      if (c.model === 'purchase.order' && c.method === 'fields_get') return { fsm_order_id: { type: 'many2one' } };
+      if (c.model === 'purchase.order' && c.method === 'search') return [];
+      if (c.model === 'purchase.order' && c.method === 'create') return 92;
+      if (c.model === 'purchase.order' && c.method === 'read') return [{ name: 'P00092' }];
+      return true;
+    });
+    await orderPartForJob(f.client, { productId: 1, name: 'Genie Keypad', qty: 1 }, { name: 'S00123' });
+    const vals = f.calls.find((c) => c.model === 'purchase.order' && c.method === 'create')!.args[0] as Record<string, unknown>;
+    expect(vals).toMatchObject({ origin: 'Job S00123' });
+    expect('fsm_order_id' in vals).toBe(false);
+  });
 });

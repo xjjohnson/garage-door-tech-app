@@ -36,6 +36,8 @@ export interface Appointment {
   windowMinutes?: number;
   /** For a visit pulled from Odoo: the job's reference there ("FO0002"). */
   odooName?: string;
+  /** The Odoo worker (Field Service person) this visit goes to, when dispatch picked one. Unset means the person booking it. */
+  techId?: number;
 }
 
 export function startOfDay(ms: number): number {
@@ -211,6 +213,7 @@ export function parseSchedule(raw: string | null | unknown[]): Appointment[] {
         createdAt,
         updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : createdAt,
         ...(typeof a.windowMinutes === 'number' && a.windowMinutes > 0 ? { windowMinutes: Math.round(a.windowMinutes) } : {}),
+        ...(typeof a.techId === 'number' && a.techId > 0 ? { techId: a.techId } : {}),
         ...(typeof a.syncedAt === 'number' ? { syncedAt: a.syncedAt } : {}),
         ...(typeof a.odooName === 'string' && a.odooName ? { odooName: a.odooName } : {}),
       },

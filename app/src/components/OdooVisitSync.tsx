@@ -47,8 +47,9 @@ export function OdooVisitSync({ now = Date.now }: { now?: () => number }) {
 
       // 1. Visits with no job become Odoo jobs, given to me so they stay on my schedule.
       // A worker is needed for that: without one the job would be unassigned and leave the schedule.
-      if (myId(client)) {
-        for (const v of visitsToCreate(S.appointments, from).filter((x) => retryable(x.id)).slice(0, BATCH)) {
+      {
+        // A visit dispatch gave to a worker can be sent by someone who isn't one.
+        for (const v of visitsToCreate(S.appointments, from).filter((x) => retryable(x.id) && (!!myId(client) || !!x.techId)).slice(0, BATCH)) {
           try {
             const c = (v.customerId ? C.customers.find((x) => x.id === v.customerId) : undefined) ?? findCustomer(C.customers, { customer: v.name, address: v.address, phone: v.phone });
             let partnerId = c?.odooId;
