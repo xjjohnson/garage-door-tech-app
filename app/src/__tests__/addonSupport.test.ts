@@ -2,7 +2,8 @@ import { setAddonForTests } from '../lib/addonStatus';
 import { EMPTY_BUSINESS } from '../lib/invoices';
 import { addonPlanValues, fetchPlans, mergePlans, savePlan, blankPlan, archivePlan, plansProblem } from '../lib/maintenancePlans';
 import { fetchAddonRoles, listPeople, roleList, saveRoles } from '../lib/odooRoles';
-import { addonReminders, mergeBusiness, mergeDiscounts, parseAddonBusiness, readSettings, toAddonValues, writeSettings } from '../lib/odooSettings';
+import { clearPending, pendingBusiness, queueBusiness, saveStatus, setSaveStatus } from '../lib/settingsSync';
+import { addonReminders, sameBusiness, mergeBusiness, mergeDiscounts, parseAddonBusiness, readSettings, toAddonValues, writeSettings } from '../lib/odooSettings';
 import { planOf } from '../lib/planRecords';
 
 type Call = [string, string, unknown[], Record<string, unknown>?];
@@ -203,5 +204,26 @@ describe('maintenance plans with the add-on', () => {
     const plans = [{ id: 3, name: 'Yearly tune-up' }, { id: 7, name: 'Other' }];
     expect(planOf({ name: 'Yearly tune-up', notes: 'Plan #7.' }, plans)).toBe(3);
     expect(planOf({ name: 'Renamed', notes: 'Plan #7.' }, plans)).toBe(7);
+  });
+});
+
+describe('saving to the add-on tidies what it would refuse', () => {
+  it('adds https:// to a review link and strips spaces from handles, so one field cannot hold back the save', () => {
+    const v = toAddonValues({ ...EMPTY_BUSINESS, reviewUrl: 'g.page/r/abc ', cashtag: '$ Johnsons', venmo: '@ john sons' });
+    expect(v).toMatchObject({ reviewUrl: 'https://g.page/r/abc', cashtag: '$Johnsons', venmo: '@johnsons' });
+    expect(toAddonValues({ ...EMPTY_BUSINESS, reviewUrl: 'http://x.test' }).reviewUrl).toBe('http://x.test');
+    expect(toAddonValues(EMPTY_BUSINESS).reviewUrl).toBe('');
+  });
+
+  it('notices a changed appointment confirmation text', () => {
+    expect(sameBusiness({ ...EMPTY_BUSINESS, textConfirm: 'a' }, { ...EMPTY_BUSINESS, textConfirm: 'b' })).toBe(false);
+  });
+
+  it('reports saving, and the reason for a refusal', () => {
+    queueBusiness(EMPTY_BUSINESS);
+    expect(saveStatus().state).toBe('saving');
+    setSaveStatus({ state: 'error', message: 'The review link must start with http://' });
+    expect(saveStatus()).toMatchObject({ state: 'error' });
+    clearPending(pendingBusiness()!);
   });
 });

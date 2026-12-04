@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Image, Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
 import { SectionTitle, Segmented } from '../components/controls';
@@ -7,7 +7,7 @@ import { CompanyProfile, ProfileKey, htmlToText, readProfile, writeProfile } fro
 import { TermsPage } from './OfficeExtras';
 import { QrCode } from '../components/QrCode';
 import { Business, payLinks } from '../lib/invoices';
-import { queueBusiness } from '../lib/settingsSync';
+import { onSaveStatus, queueBusiness, saveStatus } from '../lib/settingsSync';
 import { isOwner } from '../lib/scorecard';
 import { useInvoices } from '../lib/useInvoices';
 import { useOdoo } from '../lib/useOdoo';
@@ -64,6 +64,7 @@ const PROFILE_FIELDS: Record<'identity' | 'contact' | 'documents', { key: Profil
  */
 export function BusinessScreen() {
   const styles = useStyles();
+  const saveNote = useSyncExternalStore(onSaveStatus, saveStatus, saveStatus);
   const { business, setBusiness } = useInvoices();
   const { client, status } = useOdoo();
   const signedIn = status === 'signedIn' && !!client;
@@ -244,6 +245,11 @@ export function BusinessScreen() {
         <Pressable onPress={() => queueBusiness(business)} accessibilityRole="button" testID="business-save-odoo" style={styles.save}>
           <Text style={styles.label}>Save payment details to Odoo now</Text>
         </Pressable>
+      ) : null}
+      {signedIn && owner === true && saveNote.state !== 'idle' ? (
+        <Text style={styles.note} testID="business-save-status">
+          {saveNote.state === 'saving' ? 'Saving to Odoo...' : saveNote.state === 'saved' ? 'Saved in Odoo.' : `Not saved: ${saveNote.message}`}
+        </Text>
       ) : null}
 
       {odooFields ? (

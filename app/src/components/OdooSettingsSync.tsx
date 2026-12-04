@@ -12,7 +12,7 @@ import { refreshBrandIfStale } from '../lib/companyBrand';
 import { refreshIndustry } from '../lib/industry';
 import { log } from '../lib/log';
 import { sameBusiness, readSettings, writeSettings } from '../lib/odooSettings';
-import { clearPending, onQueued, pendingBusiness } from '../lib/settingsSync';
+import { clearPending, onQueued, pendingBusiness, setSaveStatus } from '../lib/settingsSync';
 import { onSyncNow } from '../lib/syncNow';
 import { useAppForeground } from '../lib/useAppForeground';
 import { useInvoices } from '../lib/useInvoices';
@@ -38,8 +38,15 @@ export function OdooSettingsSync() {
       await refreshIndustry(client).catch((e) => log.warn('odoo', `industry sync: ${message(e)}`));
       const edit = pendingBusiness();
       if (edit) {
-        await writeSettings(client, { business: edit });
+        try {
+          await writeSettings(client, { business: edit });
+        } catch (e) {
+          // Say why on the screen, not only in the log: one refused field (a link without https://) holds back the whole save.
+          setSaveStatus({ state: 'error', message: message(e) });
+          throw e;
+        }
         clearPending(edit);
+        setSaveStatus({ state: 'saved' });
         log.info('odoo', 'business details saved on the company');
         return;
       }
