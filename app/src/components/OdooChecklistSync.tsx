@@ -8,7 +8,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect } from 'react';
 import { setChecklist } from '../lib/inspection';
 import { log } from '../lib/log';
-import { useAddon } from '../lib/addonStatus';
 import { CHECKLIST_STORAGE_KEY, fetchChecklist, parseChecklist } from '../lib/odooChecklist';
 import { onSyncNow } from '../lib/syncNow';
 import { useAppForeground } from '../lib/useAppForeground';
@@ -34,8 +33,6 @@ export function OdooChecklistSync() {
     };
   }, []);
 
-  // Read again when the add-on turns up, so its checklist is used without a restart.
-  const fromAddon = useAddon().has('checklist');
   const pass = useCallback(async () => {
     if (!client) return;
     try {
@@ -45,13 +42,13 @@ export function OdooChecklistSync() {
         return;
       }
       setChecklist(c);
-      setChecklistStatus({ at: Date.now(), ok: true, text: `Read from ${fromAddon ? 'the FS Crew add-on' : 'Odoo'}: ${c.door.length} door, ${c.motor.length} opener and ${c.ul.length + c.slide.length + c.swing.length + c.astm.length} gate items.` });
+      setChecklistStatus({ at: Date.now(), ok: true, text: `Read from Odoo: ${c.door.length} door, ${c.motor.length} opener and ${c.ul.length + c.slide.length + c.swing.length + c.astm.length} gate items.` });
       await AsyncStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(c)).catch(() => undefined);
     } catch (e) {
       log.warn('odoo', `checklist: ${e instanceof Error ? e.message : String(e)}`);
       setChecklistStatus({ at: Date.now(), ok: false, text: `Odoo refused the checklist read: ${e instanceof Error ? e.message : String(e)}` });
     }
-  }, [client, fromAddon]);
+  }, [client]);
 
   useEffect(() => {
     if (!online) return;

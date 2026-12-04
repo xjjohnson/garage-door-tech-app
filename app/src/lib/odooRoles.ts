@@ -6,7 +6,6 @@
  * group itself, so it can't make or remove an Odoo admin. Kept free of React;
  * the client is passed in, so tests use a fake.
  */
-import { addonHas } from './addonStatus';
 import type { OdooClient } from './odoo';
 
 type Client = Pick<OdooClient, 'call' | 'session'>;
@@ -23,49 +22,6 @@ export const ROLE_INFO: { id: RoleId; label: string; detail: string; add: string
 ];
 
 const ADMIN = 'base.group_system';
-
-/** A role as the FS Crew add-on lists it (fs_crew_roles): its own Odoo group and the plain-words text. */
-export interface AddonRole {
-  id: RoleId;
-  /** The add-on's group, for example fs_crew.group_tech. */
-  group: string;
-  name: string;
-  /** "This gives them" text. */
-  gives: string;
-  /** The Odoo access the role links to on this server. */
-  odooAccess: string[];
-}
-
-const ROLE_IDS: RoleId[] = ['tech', 'owner', 'dispatch', 'office', 'sales', 'warehouse'];
-
-/**
- * The add-on's roles, or undefined when the add-on isn't there, doesn't offer roles, or this user may not
- * see them (owners and administrators only). Then the app's own groups are used, as before.
- */
-export async function fetchAddonRoles(c: Client): Promise<AddonRole[] | undefined> {
-  if (!addonHas('roles')) return undefined;
-  try {
-    const rows = (await c.call('res.groups', 'fs_crew_roles', [])) as Record<string, unknown>[];
-    const out = (Array.isArray(rows) ? rows : []).flatMap((r): AddonRole[] => {
-      const id = ROLE_IDS.find((k) => k === r.key);
-      if (!id || typeof r.group !== 'string') return [];
-      return [{ id, group: r.group, name: typeof r.name === 'string' ? r.name : id, gives: typeof r.gives === 'string' ? r.gives : '', odooAccess: Array.isArray(r.odooAccess) ? r.odooAccess.filter((x): x is string => typeof x === 'string') : [] }];
-    });
-    return out.length === ROLE_IDS.length ? out : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The roles to show: the app's own text, or the add-on's "This gives them" text and Odoo access when it has them. */
-export function roleList(addon?: AddonRole[]): { id: RoleId; label: string; detail: string }[] {
-  return ROLE_INFO.map((r) => {
-    const a = addon?.find((x) => x.id === r.id);
-    if (!a) return { id: r.id, label: r.label, detail: r.detail };
-    const access = a.odooAccess.length ? ` Odoo access: ${a.odooAccess.join(', ')}.` : '';
-    return { id: r.id, label: a.name || r.label, detail: `${a.gives || r.detail}${access}` };
-  });
-}
 
 export interface Person {
   id: number;
@@ -116,34 +72,23 @@ async function groupField(c: Client): Promise<string> {
   return 'groups_id';
 }
 
-const LEGACY_ALL = [ADMIN, ...ROLE_INFO.flatMap((r) => [r.add, ...(r.also ?? []), ...r.remove])].filter((x, i, a) => a.indexOf(x) === i);
-const allGroups = (addon?: AddonRole[]) => [...LEGACY_ALL, ...(addon ?? []).map((a) => a.group)].filter((x, i, a) => a.indexOf(x) === i);
+const ALL = [ADMIN, ...ROLE_INFO.flatMap((r) => [r.add, ...(r.also ?? []), ...r.remove])].filter((x, i, a) => a.indexOf(x) === i);
 
-function rolesOf(held: Set<number>, ids: Record<string, number>, addon?: AddonRole[]): Roles {
+function rolesOf(held: Set<number>, ids: Record<string, number>): Roles {
   const has = (x: string) => ids[x] !== undefined && held.has(ids[x]!);
-  // With the add-on, its group counts and so do the old Odoo groups, so nobody loses a role on screen.
-  const mine = (id: RoleId) => !!addon?.some((a) => a.id === id && has(a.group));
   return {
-    tech: mine('tech') || has('johnsons_app.group_tech'),
-    owner: mine('owner') || has('fieldservice.group_fsm_manager'),
-    dispatch: mine('dispatch') || has('fieldservice.group_fsm_dispatcher'),
-    office: mine('office') || has('account.group_account_manager'),
-    sales: mine('sales') || has('sales_team.group_sale_manager'),
+    tech: has('johnsons_app.group_tech'),
+    owner: has('fieldservice.group_fsm_manager'),
+    dispatch: has('fieldservice.group_fsm_dispatcher'),
+    office: has('account.group_account_manager'),
+    sales: has('sales_team.group_sale_manager'),
     // Buying belongs to the warehouse, so a Purchase User shows as Warehouse.
-    warehouse: mine('warehouse') || has('stock.group_stock_manager') || has('purchase.group_purchase_user') || has('purchase.group_purchase_manager'),
+    warehouse: has('stock.group_stock_manager') || has('purchase.group_purchase_user') || has('purchase.group_purchase_manager'),
   };
 }
 
 /** Whether the signed-in user is an Odoo administrator, the only one who may change roles. */
 export async function canChangeRoles(c: Client): Promise<boolean> {
-  // With the add-on's role call, an Owner may give out roles too, not only an Odoo administrator.
-  if (addonHas('set_roles')) {
-    try {
-      if ((await c.call('res.users', 'has_group', [[c.session.uid], 'fs_crew.group_owner'])) === true) return true;
-    } catch {
-      // Then the administrator check below.
-    }
-  }
   try {
     if ((await c.call('res.users', 'has_group', [[c.session.uid], ADMIN])) === true) return true;
   } catch {
@@ -161,13 +106,13 @@ export async function canChangeRoles(c: Client): Promise<boolean> {
 }
 
 /** The people with an Odoo login (not portal users) and which roles each holds. */
-export async function listPeople(c: Client, addon?: AddonRole[]): Promise<Person[]> {
-  const ids = await groupIds(c, allGroups(addon));
+export async function listPeople(c: Client): Promise<Person[]> {
+  const ids = await groupIds(c, ALL);
   const field = await groupField(c);
   const rows = (await c.call('res.users', 'search_read', [[['share', '=', false], ['active', '=', true]]], { fields: ['name', 'login', field], order: 'name asc', limit: 200 })) as Record<string, unknown>[];
   return rows.map((r) => {
     const held = new Set(Array.isArray(r[field]) ? (r[field] as number[]) : []);
-    return { id: r.id as number, name: typeof r.name === 'string' ? r.name : '', login: typeof r.login === 'string' ? r.login : '', admin: ids[ADMIN] !== undefined && held.has(ids[ADMIN]!), roles: rolesOf(held, ids, addon) };
+    return { id: r.id as number, name: typeof r.name === 'string' ? r.name : '', login: typeof r.login === 'string' ? r.login : '', admin: ids[ADMIN] !== undefined && held.has(ids[ADMIN]!), roles: rolesOf(held, ids) };
   }).filter((p) => p.name);
 }
 
@@ -177,11 +122,10 @@ export async function listPeople(c: Client, addon?: AddonRole[]): Promise<Person
  * person back afterwards so a change Odoo quietly refused isn't reported as
  * saved. Returns the roles Odoo now shows.
  */
-export async function saveRoles(c: Client, personId: number, asked: Roles, addon?: AddonRole[]): Promise<Roles> {
+export async function saveRoles(c: Client, personId: number, asked: Roles): Promise<Roles> {
   const want: Roles = asked;
   if (!(await canChangeRoles(c))) throw new Error('Only an Odoo administrator can change roles.');
-  if (addon && addonHas('set_roles')) return saveRolesThroughAddon(c, personId, want, addon);
-  const ids = await groupIds(c, allGroups(addon));
+  const ids = await groupIds(c, ALL);
   const field = await groupField(c);
   const [now] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
   const held = new Set(Array.isArray(now?.[field]) ? (now![field] as number[]) : []);
@@ -189,22 +133,8 @@ export async function saveRoles(c: Client, personId: number, asked: Roles, addon
   const add = (g: number) => {
     if (!cmds.some((c) => c[0] === 4 && c[1] === g)) cmds.push([4, g]);
   };
-  const has0 = rolesOf(held, ids, addon);
   for (const r of ROLE_INFO) {
-    const has = has0[r.id];
-    const mine = addon?.find((a) => a.id === r.id);
-    if (mine) {
-      // The add-on's own group: it carries the Odoo access, so the app adds nothing else and makes no group of its own.
-      const g = ids[mine.group];
-      if (want[r.id]) {
-        if (g === undefined) throw new Error(`${r.label} needs the FS Crew add-on's ${mine.group} group, and this Odoo doesn't have it. Update the add-on in Odoo.`);
-        if (!held.has(g)) add(g);
-      } else if (has) {
-        if (g !== undefined && held.has(g)) cmds.push([3, g]);
-        for (const x of r.remove) if (ids[x] !== undefined && held.has(ids[x]!)) cmds.push([3, ids[x]!]);
-      }
-      continue;
-    }
+    const has = rolesOf(held, ids)[r.id];
     if (want[r.id] && !has) {
       if (ids[r.add] === undefined && r.makeGroup) ids[r.add] = await makeOdooGroup(c, r.add, r.makeGroup);
       const g = ids[r.add];
@@ -218,36 +148,8 @@ export async function saveRoles(c: Client, personId: number, asked: Roles, addon
   }
   if (cmds.length) await c.call('res.users', 'write', [[personId], { [field]: cmds }]);
   const [after] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
-  const got = rolesOf(new Set(Array.isArray(after?.[field]) ? (after![field] as number[]) : []), ids, addon);
+  const got = rolesOf(new Set(Array.isArray(after?.[field]) ? (after![field] as number[]) : []), ids);
   for (const r of ROLE_INFO) if (got[r.id] !== want[r.id] && !(r.id === 'dispatch' && got.owner)) throw new Error(`Odoo did not keep the ${r.label} change. Check the user in Odoo's Settings, Users.`);
-  return got;
-}
-
-/**
- * Gives the roles through the add-on's own call (res.users.fs_crew_set_roles): it sets exactly the six FS Crew
- * groups and nothing else, and an Owner may use it. A role still held through an older Odoo group that was
- * switched off is taken away too when the signed-in user is an administrator, as before.
- */
-async function saveRolesThroughAddon(c: Client, personId: number, want: Roles, addon: AddonRole[]): Promise<Roles> {
-  const keys = ROLE_IDS.filter((k) => want[k]);
-  const back = (await c.call('res.users', 'fs_crew_set_roles', [personId, keys])) as unknown;
-  const mine = new Set(Array.isArray(back) ? back.filter((x): x is string => typeof x === 'string') : keys);
-  const ids = await groupIds(c, allGroups(addon));
-  const field = await groupField(c);
-  const [now] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
-  const held = new Set(Array.isArray(now?.[field]) ? (now![field] as number[]) : []);
-  const cmds: [number, number][] = [];
-  const isAdmin = await c.call('res.users', 'has_group', [[c.session.uid], ADMIN]).then((r) => r === true, () => false);
-  if (isAdmin) {
-    for (const r of ROLE_INFO) if (!want[r.id]) for (const x of r.remove) if (ids[x] !== undefined && held.has(ids[x]!)) cmds.push([3, ids[x]!]);
-    if (cmds.length) await c.call('res.users', 'write', [[personId], { [field]: cmds }]);
-  }
-  const [after] = (await c.call('res.users', 'read', [[personId]], { fields: [field] })) as Record<string, unknown>[];
-  const got = rolesOf(new Set(Array.isArray(after?.[field]) ? (after![field] as number[]) : []), ids, addon);
-  for (const r of ROLE_INFO) {
-    if (want[r.id] && !mine.has(r.id)) throw new Error(`Odoo did not keep the ${r.label} change. Check the user in Odoo's Settings, Users.`);
-    if (!want[r.id] && got[r.id] && isAdmin && !(r.id === 'dispatch' && got.owner)) throw new Error(`Odoo did not keep the ${r.label} change. Check the user in Odoo's Settings, Users.`);
-  }
   return got;
 }
 
@@ -261,7 +163,7 @@ export const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v
  * Odoo's own invitation when ready (see `sendInvite`). Roles go through
  * `saveRoles`, so they are read back and a refusal is reported.
  */
-export async function createPerson(c: Client, input: { name: string; email: string; roles: Roles }, addon?: AddonRole[]): Promise<Person> {
+export async function createPerson(c: Client, input: { name: string; email: string; roles: Roles }): Promise<Person> {
   if (!(await canChangeRoles(c))) throw new Error('Only an Odoo administrator can add people.');
   const name = input.name.trim();
   const email = input.email.trim();
@@ -272,11 +174,11 @@ export async function createPerson(c: Client, input: { name: string; email: stri
   const id = (await c.call('res.users', 'create', [{ name, login: email, email }])) as number;
   if (typeof id !== 'number') throw new Error('Odoo did not make the user. Check Settings, Users.');
   try {
-    await saveRoles(c, id, input.roles, addon);
+    await saveRoles(c, id, input.roles);
   } catch (e) {
     throw new Error(`${name} was made in Odoo, but their roles were not saved: ${e instanceof Error ? e.message : String(e)} Open them in the list to try again.`);
   }
-  const person = (await listPeople(c, addon)).find((p) => p.id === id);
+  const person = (await listPeople(c)).find((p) => p.id === id);
   return person ?? { id, name, login: email, admin: false, roles: input.roles };
 }
 

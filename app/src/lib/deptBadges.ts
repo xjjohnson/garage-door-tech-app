@@ -8,8 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { OdooClient } from './odoo';
 import { DEFAULT_LIMITS, DeptLimits } from './deptLimits';
 import { doubleBooked, lateJobs } from './dispatchAlerts';
-import { addonHas } from './addonStatus';
-import { COMPLAINT, officeCounts, PARTS_REQUEST, partsRequests, recentCallbacks, salesCounts } from './odooOffice';
+import { COMPLAINT, officeCounts, PARTS_REQUEST, recentCallbacks, salesCounts } from './odooOffice';
 import { listPurchases, toOrder } from './odooPurchasing';
 import { addDays, startOfDay } from './schedule';
 import { Access, openReceipts, readyForTech } from './odooWarehouse';
@@ -83,7 +82,7 @@ export async function computeBadges(client: OdooClient, access: Pick<Access, 'wa
     ask(access.purchasing, () => toOrder(client), []),
     ask(access.warehouse, () => openReceipts(client, now), []),
     ask(access.warehouse, () => readyForTech(client), []),
-    ask(access.purchasing, () => (addonHas('parts_requests') ? partsRequests(client).then((l) => l.length) : client.call('mail.activity', 'search_count', [[['res_model', '=', 'res.partner'], ['summary', 'ilike', PARTS_REQUEST]]]).then(Number)), 0),
+    ask(access.purchasing, () => client.call('mail.activity', 'search_count', [[['res_model', '=', 'res.partner'], ['summary', 'ilike', PARTS_REQUEST]]]).then(Number), 0),
     ask(access.dispatch, () => client.unassignedTasks(), []),
     ask(access.dispatch, () => client.jobsWithoutTime(), []),
     ask(access.dispatch, () => client.jobsBetween(startOfDay(now), addDays(startOfDay(now), 1)), []),

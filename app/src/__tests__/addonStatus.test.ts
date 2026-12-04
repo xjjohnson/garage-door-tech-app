@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ADDON_KEY, addonHas, addonInfo, addonLine, APP_WANTS_COMPAT, loadAddon, parseStatus, refreshAddon, setAddonForTests } from '../lib/addonStatus';
 import { OdooError } from '../lib/odoo';
 
-const STATUS = { addon: 'fs_crew', version: '0.10.0', compatible: 1, features: ['status', 'roles', 'business_settings'], modules: { fs_crew: '0.10.0' }, restart_pending: false };
+const STATUS = { addon: 'fs_crew', version: '0.10.0', compatible: 1, features: ['status', 'roles', 'request_ids'], modules: { fs_crew: '0.10.0' }, restart_pending: false };
 
 beforeEach(async () => {
   setAddonForTests(null);
@@ -59,7 +59,7 @@ describe('add-on status', () => {
     await refreshAddon({ call: async () => STATUS } as never);
     setAddonForTests(null);
     await loadAddon();
-    expect(addonHas('business_settings')).toBe(true);
+    expect(addonHas('request_ids')).toBe(true);
     await refreshAddon({ call: async () => { throw new OdooError('gone', 'server'); } } as never);
     expect(await AsyncStorage.getItem(ADDON_KEY)).toBeNull();
   });

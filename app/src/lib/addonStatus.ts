@@ -21,23 +21,15 @@ const TIMEOUT_MS = 4000;
 /** Feature names the add-on lists in its status. */
 export type AddonFeature =
   | 'status'
-  | 'roles'
-  | 'role_text'
-  | 'business_settings'
-  | 'owner_settings'
-  | 'maintenance_plans'
-  | 'reminders'
-  | 'app_ids'
-  | 'equipment_warranty'
-  | 'parts_requests'
-  | 'repair_offers'
-  | 'push'
-  | 'checklist'
-  | 'truck'
-  | 'set_roles'
-  | 'save_plans'
+  | 'updater'
   | 'request_ids'
-  | 'access';
+  | 'roles'
+  | 'access'
+  | 'push'
+  // Not in the add-on right now; the phone keeps its use of them in case the add-on brings them back (issues 42 and 43 on fs-crew-odoo).
+  | 'equipment_warranty'
+  | 'maintenance_plans'
+  | 'save_plans';
 
 /** `absent`: not installed (or can't be reached). `old`: installed but older than this app wants. `newer`: the add-on needs a newer phone app. */
 export type AddonState = 'absent' | 'ok' | 'old' | 'newer';
