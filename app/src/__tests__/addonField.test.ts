@@ -158,15 +158,21 @@ describe('parts requests and repair offers as real records', () => {
     expect(c.calls.at(-1)![1]).toBe('action_sold');
   });
 
-  it('makes a parts request once for its app id', async () => {
-    setAddonForTests({ features: ALL });
-    const c = rec((_m, f) => (f === 'fs_crew_create_once' ? { id: 81, created: true } : []));
-    expect(await requestParts(c as never, 1, [{ name: ' Spring ', qty: 2 }], Date.UTC(2026, 11, 10, 12), 'note', 'Tue', 'parts-x')).toBe(81);
-    const a = c.calls[0]![2];
-    expect(a[0]).toBe('parts-x');
-    expect(a[1]).toMatchObject({ partner_id: 1, needed_by: '2026-12-10' });
-    expect(a[2]).toEqual([{ name: 'Spring', qty: 2 }]);
-    expect(c.calls.some(([m]) => m === 'mail.activity')).toBe(false);
+  it('sends a parts request through Purchasing as a draft order, and keeps a to-do for a part with no vendor', async () => {
+    const c = rec((m, f) => {
+      if (m === 'purchase.order' && f === 'search') return [];
+      if (m === 'purchase.order' && f === 'create') return 55;
+      if (m === 'purchase.order' && f === 'read') return [{ name: 'P00055' }];
+      if (m === 'ir.model') return [1];
+      if (m === 'mail.activity' && f === 'create') return 9;
+      return [];
+    });
+    const r = await requestParts(c as never, 1, [{ name: 'Spring', qty: 2, productId: 4, vendorId: 40, priceCents: 1250 }, { name: 'Odd part', qty: 1 }], Date.UTC(2026, 11, 10, 12), 'note', 'Tue', { customer: 'Pat', jobOrderId: 7 });
+    expect(r.orders).toEqual([{ id: 55, name: 'P00055' }]);
+    const create = c.calls.find(([m, f]) => m === 'purchase.order' && f === 'create')!;
+    expect(create[2][0]).toMatchObject({ partner_id: 40, origin: 'Parts request: Pat' });
+    expect(c.calls.some(([m, f]) => m === 'fs_crew.parts.request' && f === 'fs_crew_create_once')).toBe(false);
+    expect(r.todoId).toBeDefined();
   });
 
   it('makes one offer per repair through the add-on and counts only new ones', async () => {

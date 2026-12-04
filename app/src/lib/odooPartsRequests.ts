@@ -1,19 +1,21 @@
 /**
- * A salesperson asks for parts. It is saved in Odoo as a to-do on the customer, "Parts request:
- * 2 x Torsion spring", with the part list, the needed-by date and a note inside. Nothing is
- * ordered from here: the buyer sees the request under Purchasing, makes the order the usual
- * way, and marks the request ordered. Kept free of React.
+ * A salesperson asks for parts. It goes through Odoo Purchasing as draft purchase orders the buyer
+ * confirms. Only parts with no vendor become a to-do on the customer. Kept free of React.
  */
-import { addonHas, newRequestId } from './addonStatus';
 import { createManualFollowUp } from './odooFollowUps';
 import type { OdooClient } from './odoo';
 import { PARTS_REQUEST } from './odooOffice';
+import { draftForVendor } from './odooPurchasing';
 
 type Caller = Pick<OdooClient, 'call' | 'session'>;
 
 export interface RequestedPart {
   name: string;
   qty: number;
+  /** The Odoo product and its first vendor, when the part was picked from Odoo. */
+  productId?: number;
+  vendorId?: number;
+  priceCents?: number;
 }
 
 /** "2 x Torsion spring" for one part; several parts become "2 x Torsion spring + 1 more". */
@@ -28,19 +30,38 @@ export function requestNote(parts: RequestedPart[], note: string, by?: string): 
   return [...parts.map((p) => `${p.qty} x ${p.name}`), by ? `Needed by ${by}` : '', note.trim()].filter(Boolean).join('\n');
 }
 
+/** What a request made: the draft purchase orders, and the to-do for parts that could not be ordered (no vendor in Odoo). */
+export interface RequestResult {
+  orders: { id: number; name: string }[];
+  todoId?: number;
+}
+
 /**
- * Makes the request. Needs a customer and at least one part with a quantity above 0. With the FS Crew add-on
- * it is a real request record (with its parts and a status the buyer moves), made once for this app id, so a
- * resend never doubles it; otherwise a to-do on the customer, as before.
+ * Makes the request through Purchasing. Needs a customer and at least one part with a quantity above 0.
+ * Each part Odoo knows a vendor for goes on a DRAFT purchase order to that vendor (one per vendor, linked to the
+ * job when there is one); the buyer looks it over and confirms it. Parts with no vendor, or typed without a
+ * product, become the old to-do on the customer so the buyer still sees them. Nothing is confirmed or sent from here.
  */
-export async function requestParts(client: Caller, partnerId: number, parts: RequestedPart[], neededBy: number, note: string, byText?: string, appId: string = newRequestId('parts')): Promise<number> {
+export async function requestParts(client: Caller, partnerId: number, parts: RequestedPart[], neededBy: number, note: string, byText?: string, opts: { customer?: string; jobOrderId?: number } = {}): Promise<RequestResult> {
   const real = parts.filter((p) => p.name.trim() && p.qty > 0);
   if (!partnerId) throw new Error('Pick the customer this is for.');
   if (!real.length) throw new Error('Add at least one part.');
-  if (addonHas('parts_requests')) {
-    const r = (await client.call('fs_crew.parts.request', 'fs_crew_create_once', [appId, { partner_id: partnerId, needed_by: new Date(neededBy).toISOString().slice(0, 10), note: [byText ? `Needed by ${byText}` : '', note.trim()].filter(Boolean).join('\n') }, real.map((p) => ({ name: p.name.trim(), qty: p.qty }))])) as { id?: unknown };
-    if (typeof r?.id !== 'number') throw new Error('Odoo did not say which request it made.');
-    return r.id;
+  const byVendor = new Map<number, RequestedPart[]>();
+  const left: RequestedPart[] = [];
+  for (const p of real) {
+    if (p.productId && p.vendorId) byVendor.set(p.vendorId, [...(byVendor.get(p.vendorId) ?? []), p]);
+    else left.push(p);
   }
-  return createManualFollowUp(client, partnerId, { title: requestTitle(real), note: requestNote(real, note, byText), due: neededBy });
+  const orders: RequestResult['orders'] = [];
+  for (const [vendorId, list] of byVendor) {
+    const po = await draftForVendor(client as OdooClient, vendorId, list.map((p) => ({ productId: p.productId!, name: p.name.trim(), qty: p.qty, priceCents: p.priceCents ?? 0 })), `Parts request: ${opts.customer || 'customer'}`, opts.jobOrderId);
+    orders.push({ id: po.id, name: po.name });
+    try {
+      await client.call('purchase.order', 'message_post', [[po.id]], { body: `Parts request for ${opts.customer || 'a customer'}. ${[byText ? `Needed by ${byText}.` : '', note.trim()].filter(Boolean).join(' ')}`, message_type: 'comment', subtype_xmlid: 'mail.mt_note' });
+    } catch {
+      // The order stands without the note.
+    }
+  }
+  const todoId = left.length ? await createManualFollowUp(client, partnerId, { title: requestTitle(left), note: requestNote(left, note, byText), due: neededBy }) : undefined;
+  return { orders, ...(todoId !== undefined ? { todoId } : {}) };
 }
