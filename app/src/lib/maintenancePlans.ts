@@ -8,7 +8,7 @@
  * fixed marker, or, when this Odoo's agreements have no notes field, in a
  * small JSON file attached to the agreement. Kept free of React; the client is passed in.
  */
-import { addonHas } from './addonStatus';
+import { addonHas, newRequestId } from './addonStatus';
 import { agreementCode } from './odooRecurring';
 import type { OdooClient } from './odoo';
 
@@ -371,7 +371,17 @@ export async function fetchPlans(c: Client, opts: { includeArchived?: boolean } 
   return mergePlans(real, older);
 }
 
-/** The fields to write on an add-on plan record. */
+/** The values fs_crew_save_plan takes: the app's own names, `id` only when editing a real record. */
+export function addonSaveValues(p: MaintenancePlan): Record<string, unknown> {
+  return {
+    ...(p.source === 'addon' && p.id ? { id: p.id } : {}),
+    name: p.name.trim(), description: p.description, everyMonths: p.everyMonths, visitsPerYear: p.visitsPerYear, daysAhead: p.daysAhead,
+    termMonths: p.termMonths, renews: p.renews, noticeDays: p.noticeDays, priceCents: p.priceCents, perks: p.perks, audience: p.audience,
+    types: p.types, sort: p.sort, active: p.active,
+  };
+}
+
+/** The fields to write on an add-on plan record (the older way, with ordinary saves). */
 export async function addonPlanValues(c: Client, p: MaintenancePlan): Promise<Record<string, unknown>> {
   let types: number[] = [];
   if (p.types.length) {
@@ -409,6 +419,12 @@ export async function savePlan(c: Client, p: MaintenancePlan, now = Date.now()):
   if (!name) throw new Error('Give the plan a name.');
   if (p.everyMonths < 1) throw new Error('Set how many months between visits.');
   if (p.visitsPerYear < 1) throw new Error('Set at least one visit a year.');
+  if (addonHas('save_plans')) {
+    // The add-on's own save call (an Owner may use it; a repeat with the same request id changes nothing).
+    const row = (await c.call(ADDON_PLAN, 'fs_crew_save_plan', [addonSaveValues(p)], { request_id: newRequestId('plan') })) as { id?: unknown };
+    if (typeof row?.id !== 'number') throw new Error('Odoo did not say which plan it saved.');
+    return row.id;
+  }
   const vals = await addonPlanValues(c, p);
   if (p.source === 'addon' && p.id) {
     await c.call(ADDON_PLAN, 'write', [[p.id], vals]);
@@ -420,7 +436,8 @@ export async function savePlan(c: Client, p: MaintenancePlan, now = Date.now()):
 /** Hides a plan so customers already on it keep theirs. */
 export async function archivePlan(c: Client, id: number, source?: 'addon'): Promise<void> {
   if (source === 'addon') {
-    await c.call(ADDON_PLAN, 'write', [[id], { active: false }]);
+    if (addonHas('save_plans')) await c.call(ADDON_PLAN, 'fs_crew_save_plan', [{ id, active: false }], { request_id: newRequestId('plan') });
+    else await c.call(ADDON_PLAN, 'write', [[id], { active: false }]);
     return;
   }
   return archiveAgreementPlan(c, id);

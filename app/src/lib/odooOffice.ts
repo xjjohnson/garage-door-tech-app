@@ -6,6 +6,7 @@
  * the few writes (mark a quote lost, log a complaint) are one record each.
  * Money is cents. Kept free of React.
  */
+import { addonHas } from './addonStatus';
 import { myCompany as myCompanyId } from './odooSettings';
 import type { DeptLimits } from './deptLimits';
 import type { OdooClient } from './odoo';
@@ -147,7 +148,7 @@ export async function salesCounts(c: Client, limits: DeptLimits, now: number): P
   const [quiet, followUps, flagged, renewals] = await Promise.all([
     count(c, 'sale.order', [['state', '=', 'sent'], ['write_date', '<', quietCutoff(limits, now)]]),
     count(c, 'mail.activity', [['res_model', '=', 'res.partner'], ['date_deadline', '<=', dayOf(now)], ['summary', 'not ilike', COMPLAINT], ['summary', 'not ilike', REPAIR], ['summary', 'not ilike', PARTS_REQUEST]]),
-    count(c, 'mail.activity', [['res_model', '=', 'res.partner'], ['summary', 'ilike', REPAIR]]),
+    addonHas('repair_offers') ? flaggedRepairs(c).then((l) => l.length, () => 0) : count(c, 'mail.activity', [['res_model', '=', 'res.partner'], ['summary', 'ilike', REPAIR]]),
     plansAboutToRenew(c, limits, now).then((l) => l.length, () => 0),
   ]);
   return { quiet, followUps, renewals, flagged };
@@ -214,6 +215,8 @@ export interface ActivityRow {
   summary: string;
   due?: number;
   who: string;
+  /** A real FS Crew add-on record (a parts request or a repair offer) instead of a to-do on the customer. */
+  record?: 'parts' | 'offer';
 }
 
 const toActivity = (r: Row): ActivityRow => ({ id: r.id as number, partnerId: (r.res_id as number) ?? 0, customer: str(r.res_name), summary: str(r.summary), ...(dateOnly(r.date_deadline) !== undefined ? { due: dateOnly(r.date_deadline) } : {}), who: m2o(r.user_id)?.name ?? '' });
@@ -226,8 +229,51 @@ async function activities(c: Client, domain: unknown[], limit = 100): Promise<Ac
 /** Follow-up calls due today or earlier (complaints and repairs not sold have their own pages). */
 export const followUpsDue = (c: Client, now: number) => activities(c, [['date_deadline', '<=', dayOf(now)], ['summary', 'not ilike', COMPLAINT], ['summary', 'not ilike', REPAIR], ['summary', 'not ilike', PARTS_REQUEST]]);
 export const openComplaints = (c: Client) => activities(c, [['summary', 'ilike', COMPLAINT]]);
-export const flaggedRepairs = (c: Client) => activities(c, [['summary', 'ilike', REPAIR]]);
-export const partsRequests = (c: Client) => activities(c, [['summary', 'ilike', PARTS_REQUEST]]);
+const REPAIR_REF = /johnsons-repair:([^:\s<]+):([^:\s<]+)/;
+
+/** Parts requests asked and not yet ordered: the add-on's real records, and the older to-dos (leaving out the ones already brought over). */
+export async function partsRequests(c: Client): Promise<ActivityRow[]> {
+  const legacy = await activities(c, [['summary', 'ilike', PARTS_REQUEST]]);
+  if (!addonHas('parts_requests')) return legacy;
+  try {
+    const open = await rows(c, 'fs_crew.parts.request', [['state', '=', 'asked']], ['name', 'partner_id', 'needed_by', 'requested_by_id'], { order: 'needed_by asc, id desc' });
+    const over = new Set((await rows(c, 'fs_crew.parts.request', [['app_id', '=like', 'legacy-activity-%']], ['app_id'])).map((r) => str(r.app_id)));
+    const real = open.map((r): ActivityRow => ({ id: r.id as number, partnerId: m2o(r.partner_id)?.id ?? 0, customer: m2o(r.partner_id)?.name ?? '', summary: `${PARTS_REQUEST} ${str(r.name)}`, ...(dateOnly(r.needed_by) !== undefined ? { due: dateOnly(r.needed_by) } : {}), who: m2o(r.requested_by_id)?.name ?? '', record: 'parts' }));
+    return [...real, ...legacy.filter((a) => !over.has(`legacy-activity-${a.id}`))];
+  } catch {
+    return legacy;
+  }
+}
+
+/** Repairs flagged on inspections and not sold yet: real offers, and the older to-dos (leaving out the ones already brought over). */
+export async function flaggedRepairs(c: Client): Promise<ActivityRow[]> {
+  const legacy = await rows(c, 'mail.activity', [['res_model', '=', 'res.partner'], ['summary', 'ilike', REPAIR]], [...ACT_FIELDS, 'note'], { order: 'date_deadline asc', limit: 100 });
+  const old = legacy.map((r) => ({ row: toActivity(r), ref: REPAIR_REF.exec(str(r.note)) }));
+  if (!addonHas('repair_offers')) return old.map((o) => o.row);
+  try {
+    const open = await rows(c, 'fs_crew.repair.offer', [['state', '=', 'open']], ['name', 'where', 'partner_id', 'due_date', 'user_id'], { order: 'due_date asc, id desc' });
+    const every = await rows(c, 'fs_crew.repair.offer', [], ['job_ref', 'repair_ref']);
+    const made = new Set(every.map((r) => `${str(r.job_ref)}:${str(r.repair_ref)}`));
+    const real = open.map((r): ActivityRow => ({ id: r.id as number, partnerId: m2o(r.partner_id)?.id ?? 0, customer: m2o(r.partner_id)?.name ?? '', summary: `${REPAIR} ${str(r.name)}${str(r.where) ? ` (${str(r.where)})` : ''}`, ...(dateOnly(r.due_date) !== undefined ? { due: dateOnly(r.due_date) } : {}), who: m2o(r.user_id)?.name ?? '', record: 'offer' }));
+    return [...real, ...old.filter((o) => !(o.ref && made.has(`${o.ref[1]}:${o.ref[2]}`))).map((o) => o.row)];
+  } catch {
+    return old.map((o) => o.row);
+  }
+}
+
+/** Marks a row done: a to-do is completed; a parts request is ordered; a repair offer is sold. */
+export function finishRow(c: Client, a: Pick<ActivityRow, 'id' | 'record'>): Promise<void> {
+  if (a.record === 'parts') return c.call('fs_crew.parts.request', 'action_ordered', [[a.id]]).then(() => undefined);
+  if (a.record === 'offer') return c.call('fs_crew.repair.offer', 'action_sold', [[a.id]]).then(() => undefined);
+  return completeActivity(c, a.id);
+}
+
+/** A repair offer the customer turned down or that is not worth offering. A to-do is just completed. */
+export function dismissRow(c: Client, a: Pick<ActivityRow, 'id' | 'record'>): Promise<void> {
+  if (a.record === 'offer') return c.call('fs_crew.repair.offer', 'action_declined', [[a.id]]).then(() => undefined);
+  return finishRow(c, a);
+}
+
 export const finishActivity = completeActivity;
 
 /** A complaint is a to-do on the customer's contact whose title starts "Complaint:". */

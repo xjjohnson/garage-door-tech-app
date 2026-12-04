@@ -33,7 +33,11 @@ export type AddonFeature =
   | 'repair_offers'
   | 'push'
   | 'checklist'
-  | 'truck';
+  | 'truck'
+  | 'set_roles'
+  | 'save_plans'
+  | 'request_ids'
+  | 'access';
 
 /** `absent`: not installed (or can't be reached). `old`: installed but older than this app wants. `newer`: the add-on needs a newer phone app. */
 export type AddonState = 'absent' | 'ok' | 'old' | 'newer';
@@ -137,6 +141,9 @@ export function addonLine(a: AddonInfo): { state: 'ok' | 'warn' | 'info'; text: 
   const parts = Object.entries(a.modules).map(([k, ver]) => `${k} ${ver}`);
   return { state: 'ok', text: `FS Crew add-on${v}: installed${parts.length ? ` (${parts.join(', ')})` : ''}.${a.restartPending ? ' A restart is waiting in Odoo.' : ''}` };
 }
+
+/** A fresh id for one save, so the add-on can tell a resend from a new save. */
+export const newRequestId = (prefix = 'r', now: number = Date.now(), random: () => number = Math.random): string => `${prefix}-${now.toString(36)}-${Math.floor(random() * 1e9).toString(36)}`;
 
 /** For tests. */
 export function setAddonForTests(next: Partial<AddonInfo> | null) {

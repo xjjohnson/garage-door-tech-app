@@ -9,6 +9,7 @@
  * Kept free of React.
  */
 import { BUILT_IN_CHECKLIST, Checklist, DEFAULT_INFO, ExtraDef, InfoLabels, ItemDef, RATING_LABEL, Rating, Scale, SCALES } from './inspection';
+import { addonHas } from './addonStatus';
 import type { OdooClient } from './odoo';
 import { surveyState } from './odooSurveys';
 
@@ -108,8 +109,46 @@ const gatePart = (section: string): Part => {
   return s.includes('slide') ? 'slide' : s.includes('swing') ? 'swing' : s.includes('astm') ? 'astm' : 'ul';
 };
 
-/** Reads the checklist from the surveys; null when Survey or any of the three surveys isn't there. */
+const PARTS = ['door', 'motor', 'ul', 'slide', 'swing', 'astm'] as const;
+
+/**
+ * Lays the add-on's checklist (fs_crew_checklist) over another one. A part the add-on has lines for replaces that
+ * part; a part it leaves out keeps what was there (the surveys' or the built-in list). Items with an unknown
+ * answer scale are skipped. Makers likewise.
+ */
+export function mergeAddonChecklist(base: Checklist, raw: unknown): Checklist {
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  const out: Checklist = { ...base };
+  for (const part of PARTS) {
+    const v = r[part];
+    if (!Array.isArray(v)) continue;
+    const items = v.flatMap((x): ItemDef[] => {
+      if (!x || typeof x !== 'object') return [];
+      const d = x as Record<string, unknown>;
+      return typeof d.id === 'string' && typeof d.label === 'string' && typeof d.scale === 'string' && d.scale in SCALES ? [{ id: d.id, label: d.label, scale: d.scale as Scale, ...(d.pro === true ? { pro: true } : {}) }] : [];
+    });
+    if (items.length) out[part] = items;
+  }
+  const makers = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []);
+  if (makers(r.doorMakers).length) out.doorMakers = makers(r.doorMakers);
+  if (makers(r.motorMakers).length) out.motorMakers = makers(r.motorMakers);
+  return out;
+}
+
+/** The checklist: the add-on's when it is installed (a part it has no lines for keeps the other list), else the surveys'. */
 export async function fetchChecklist(client: Caller): Promise<Checklist | null> {
+  const base = await fetchSurveyChecklist(client);
+  if (!addonHas('checklist')) return base;
+  try {
+    return mergeAddonChecklist(base ?? BUILT_IN_CHECKLIST, await client.call('fs_crew.checklist.item', 'fs_crew_checklist', []));
+  } catch {
+    return base;
+  }
+}
+
+/** Reads the checklist from the surveys; null when Survey or any of the three surveys isn't there. */
+async function fetchSurveyChecklist(client: Caller): Promise<Checklist | null> {
   const st = await surveyState(client);
   if (!st.installed || st.missing.length) return null;
   const read = async (kind: 'door' | 'opener' | 'gate') => {
