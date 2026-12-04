@@ -18,7 +18,8 @@ import { currentFlavor } from '../flavor';
 import { loadLook, saveLook } from './lookPref';
 import { Palette } from './themeLook';
 import type { OdooClient } from './odoo';
-import { myCompany } from './odooSettings';
+import { addonHas } from './addonStatus';
+import { myCompany, readAddonBusiness } from './odooSettings';
 
 type Caller = Pick<OdooClient, 'call' | 'session'>;
 
@@ -140,6 +141,8 @@ export async function readIndustry(c: Caller): Promise<Industry | null> {
 export async function writeIndustry(c: Caller, industry: Industry): Promise<void> {
   await writeAppSettings(c, { industry });
   await remember(industry);
+  // With the add-on the pick is also its real company field. The old file above stays for phones on an older app.
+  if (addonHas('owner_settings')) await c.call('res.company', 'fs_crew_save_business', [{ industry: industry === 'garage-doors' ? 'garage_doors' : 'other' }]);
 }
 
 /** Saves the company's color choice in Odoo and on this phone. The new colors are drawn the next time the app starts. */
@@ -152,6 +155,10 @@ export async function writePalette(c: Caller, palette: Palette): Promise<void> {
 /** Brings this phone in line with Odoo: the industry now, the company color from the next start. Nothing is ever written to Odoo from here. */
 export async function refreshIndustry(c: Caller): Promise<void> {
   const saved = await readAppSettings(c);
+  // With the add-on, its real field comes first; the old file only when the field is empty.
+  const real = await readAddonBusiness(c);
+  if (real?.industry === 'garage_doors') saved.industry = 'garage-doors';
+  else if (real?.industry === 'other') saved.industry = 'other';
   if (saved.industry !== picked) await remember(saved.industry);
   if (saved.palette) {
     const cur = await loadLook();

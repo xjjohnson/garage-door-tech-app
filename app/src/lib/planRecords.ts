@@ -36,8 +36,11 @@ const dayNumber = (iso: string) => Math.floor(Date.parse(`${iso.slice(0, 10)}T00
 /** The plan this agreement was made from: "Plan #12" in its notes, else the plan with its name. */
 export function planOf(a: Pick<AgreementRow, 'name' | 'notes'>, plans: Pick<MaintenancePlan, 'id' | 'name'>[]): number | undefined {
   const m = /Plan #(\d+)/.exec(a.notes ?? '');
-  if (m) return Number(m[1]);
-  return plans.find((p) => p.name.toLowerCase() === a.name.toLowerCase())?.id;
+  const marked = m ? Number(m[1]) : undefined;
+  const byName = plans.find((p) => p.name.toLowerCase() === a.name.toLowerCase())?.id;
+  // The number in the notes can be an old agreement's id while the add-on's plans have their own ids, so a plan that carries the same name wins.
+  if (marked !== undefined && byName !== undefined && byName !== marked) return plans.some((p) => p.id === marked && p.name.toLowerCase() === a.name.toLowerCase()) ? marked : byName;
+  return marked ?? byName;
 }
 
 /** Whether an agreement is a maintenance plan: made by the app for a plan, or named for one. */
