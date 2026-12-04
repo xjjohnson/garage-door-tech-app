@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useBackStep } from '../lib/backStep';
 import { Pressable, Switch, TextInput, View } from 'react-native';
 import { Text } from '../components/AppText';
-import { useAddon } from '../lib/addonStatus';
 import type { OdooClient } from '../lib/odoo';
-import { AddonRole, canChangeRoles, createPerson, fetchAddonRoles, roleList, LinkState, Links, linkEmployee, linkStatus, linkWorker, listPeople, looksLikeEmail, Person, ROLE_INFO, RoleId, saveRoles, sendInvite } from '../lib/odooRoles';
+import { canChangeRoles, createPerson, LinkState, Links, linkEmployee, linkStatus, linkWorker, listPeople, looksLikeEmail, Person, ROLE_INFO, RoleId, saveRoles, sendInvite } from '../lib/odooRoles';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
@@ -32,24 +31,9 @@ export function RolesTab({ client }: { client: OdooClient }) {
   const [justMade, setJustMade] = useState(false);
   const [inviteMsg, setInviteMsg] = useState('');
 
-  const [addonRoles, setAddonRoles] = useState<AddonRole[] | undefined>(undefined);
-  const roleRows = roleList(addonRoles);
-  const hasAddonRoles = useAddon().has('roles');
-  useEffect(() => {
-    let alive = true;
-    if (!hasAddonRoles) {
-      setAddonRoles(undefined);
-      return;
-    }
-    fetchAddonRoles(client).then((r) => alive && setAddonRoles(r), () => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [client, hasAddonRoles]);
-
   const load = useCallback(() => {
-    listPeople(client, addonRoles).then((p) => setPeople(p), (e) => setErr(e instanceof Error ? e.message : String(e)));
-  }, [client, addonRoles]);
+    listPeople(client).then((p) => setPeople(p), (e) => setErr(e instanceof Error ? e.message : String(e)));
+  }, [client]);
   useEffect(() => {
     load();
     canChangeRoles(client).then(setAdmin, () => setAdmin(false));
@@ -85,7 +69,7 @@ export function RolesTab({ client }: { client: OdooClient }) {
     setBusy(true);
     setMsg('');
     try {
-      const p = await createPerson(client, { name: newName, email: newEmail, roles: want }, addonRoles);
+      const p = await createPerson(client, { name: newName, email: newEmail, roles: want });
       setAdding(false);
       setNewName('');
       setNewEmail('');
@@ -119,7 +103,7 @@ export function RolesTab({ client }: { client: OdooClient }) {
     setBusy(true);
     setMsg('');
     try {
-      await saveRoles(client, open.id, want, addonRoles);
+      await saveRoles(client, open.id, want);
       setOpen(null);
       load();
     } catch (e) {
@@ -136,7 +120,7 @@ export function RolesTab({ client }: { client: OdooClient }) {
         <Text style={styles.note}>Makes a new user in Odoo. Their email is their login.</Text>
         <TextInput value={newName} onChangeText={setNewName} placeholder="Full name" placeholderTextColor={colors.muted} accessibilityLabel="Full name" testID="roles-add-name" style={styles.input} />
         <TextInput value={newEmail} onChangeText={setNewEmail} placeholder="Email (their login)" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" accessibilityLabel="Email" testID="roles-add-email" style={styles.input} />
-        {roleRows.map((r) => (
+        {ROLE_INFO.map((r) => (
           <View key={r.id} style={styles.switchRow}>
             <View style={styles.grow}>
               <Text style={styles.label}>{r.label}</Text>
@@ -170,7 +154,7 @@ export function RolesTab({ client }: { client: OdooClient }) {
           </>
         ) : null}
         {open.admin ? <Text style={styles.note}>An Odoo administrator, so already an owner. Odoo's Settings, Users changes that.</Text> : null}
-        {roleRows.map((r) => (
+        {ROLE_INFO.map((r) => (
           <View key={r.id} style={styles.switchRow}>
             <View style={styles.grow}>
               <Text style={styles.label}>{r.label}</Text>

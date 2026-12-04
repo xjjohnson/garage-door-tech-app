@@ -107,8 +107,8 @@ export async function sendEquipment(client: Caller, locationId: number, items: E
       ids.push(match.id);
     } else {
       const vals = { name: item.name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...(real ? warrantyVals(item) : {}) };
-      // With the add-on the item's own key rides on the record, so a resend after a lost reply never makes two.
-      const made = addonHas('app_ids') ? await createOnce(client, 'fsm.equipment', item.key, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
+      // With the add-on the item's own key is the request id, so a resend after a lost reply never makes two.
+      const made = addonHas('request_ids') ? await createOnce(client, 'fsm.equipment', item.key, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
       if (typeof made === 'number') ids.push(made);
     }
     n += 1;

@@ -5,7 +5,7 @@
  * as set by whoever dispatches, come back to the phone's visit. Kept free of
  * React; the client is passed in, so tests use a fake.
  */
-import { createOnce, findByAppId } from './addonCreate';
+import { createOnce } from './addonCreate';
 import { addonHas } from './addonStatus';
 import { vehicleVals } from './odooVehicle';
 import type { OdooPartner } from './customerSync';
@@ -162,8 +162,6 @@ export async function createOdooJob(c: Client, partnerId: number, job: JobForOdo
   const s = c.session;
   const found = await findOdooJob(c, job.jobId);
   if (found) return found;
-  const byAppId = s.kind === 'oca' && addonHas('app_ids') ? await findByAppId(c, 'fsm.order', job.jobId) : undefined;
-  if (byAppId) return byAppId;
   if (s.kind === 'oca') {
     const location_id = await locationFor(c, partnerId, job);
     const template = await templateNamed(c, job.what);
@@ -175,8 +173,8 @@ export async function createOdooJob(c: Client, partnerId: number, job: JobForOdo
       vals.person_id = who;
       Object.assign(vals, await vehicleVals(c, who));
     }
-    // With the add-on, the phone's own job id rides on the record, so a resend after a lost reply finds it instead of making a second.
-    const id = addonHas('app_ids') ? await createOnce(c, 'fsm.order', job.jobId, vals) : ((await c.call('fsm.order', 'create', [vals])) as number);
+    // With the add-on, the phone's own job id is the request id, so a resend after a lost reply finds the first job instead of making a second.
+    const id = addonHas('request_ids') ? await createOnce(c, 'fsm.order', job.jobId, vals) : ((await c.call('fsm.order', 'create', [vals])) as number);
     const [row] = (await c.call('fsm.order', 'read', [[id]], { fields: ['name'] })) as { name?: string }[];
     return { model: 'fsm.order', id, name: row?.name || `#${id}` };
   }
