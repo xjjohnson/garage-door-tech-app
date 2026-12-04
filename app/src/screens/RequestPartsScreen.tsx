@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { newRequestId } from '../lib/addonStatus';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
@@ -43,8 +42,6 @@ export function RequestPartsScreen({ now = Date.now }: { now?: () => number }) {
   const [days, setDays] = useState(1);
   const [note, setNote] = useState('');
   const [sent, setSent] = useState(false);
-  // One id for this request: a resend after a lost reply finds the first one instead of making a second.
-  const appId = useRef(newRequestId('parts'));
 
   useEffect(() => {
     if (!client || cust || noJob || typeof client.listJobs !== 'function') return;
@@ -76,7 +73,7 @@ export function RequestPartsScreen({ now = Date.now }: { now?: () => number }) {
     return (
       <Card testID="parts-sent">
         <Title>Sent to the buyer</Title>
-        <Note>{msg?.text ?? 'Saved in Odoo as a to-do on the customer.'} Nothing has been ordered yet: the buyer sees it under Purchasing.</Note>
+        <Note>{msg?.text ?? 'Saved in Odoo as a to-do on the customer.'} Nothing is sent to a vendor yet: the buyer confirms it under Purchasing.</Note>
         <Action label="Request more parts" primary onPress={() => { setSent(false); setParts([]); setNote(''); setCust(null); setCustTerm(''); setJob(null); setJobTerm(''); setNoJob(false); }} testID="parts-again" />
       </Card>
     );
@@ -84,7 +81,7 @@ export function RequestPartsScreen({ now = Date.now }: { now?: () => number }) {
   const needed = now() + days * DAY_MS;
   const byText = new Date(needed).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const add = (p: StockProduct) => {
-    setParts((l) => (l.some((x) => x.key === String(p.id)) ? l.map((x) => (x.key === String(p.id) ? { ...x, qty: x.qty + 1 } : x)) : [...l, { key: String(p.id), name: p.name, qty: 1 }]));
+    setParts((l) => (l.some((x) => x.key === String(p.id)) ? l.map((x) => (x.key === String(p.id) ? { ...x, qty: x.qty + 1 } : x)) : [...l, { key: String(p.id), name: p.name, qty: 1, productId: p.id, ...(p.vendor ? { vendorId: p.vendor.id, priceCents: p.vendor.priceCents } : {}) }]));
     setPartTerm('');
   };
   return (
@@ -174,14 +171,13 @@ export function RequestPartsScreen({ now = Date.now }: { now?: () => number }) {
         testID="parts-send"
         onPress={() =>
           run('send', async () => {
-            await requestParts(client, cust!.id, parts, needed, job ? `For job ${job.name}${job.address ? ` (${job.address})` : ''}.\n${note}` : note, byText, appId.current);
-            appId.current = newRequestId('parts');
+            const r = await requestParts(client, cust!.id, parts, needed, job ? `For job ${job.name}${job.address ? ` (${job.address})` : ''}.\n${note}` : note, byText, { customer: cust!.name, ...(job && client.session.kind === 'oca' ? { jobOrderId: job.id } : {}) });
             setSent(true);
-            return `Request for ${cust!.name} saved in Odoo.`;
+            return `Request for ${cust!.name}: ${r.orders.length ? `draft purchase order${r.orders.length > 1 ? 's' : ''} ${r.orders.map((o) => o.name).join(', ')} in Odoo` : 'saved in Odoo'}${r.todoId ? `${r.orders.length ? ', and a to-do for parts with no vendor' : ' as a to-do'}` : ''}.`;
           })
         }
       />
-      <Meta>Saved in Odoo for the customer. The buyer orders it. Nothing is ordered from here.</Meta>
+      <Meta>Made as a draft purchase order in Odoo. The buyer confirms it. Nothing is sent to a vendor from here.</Meta>
     </View>
   );
 }
