@@ -144,8 +144,11 @@ export function mergeBusiness(real: AddonBusiness, old: Business | null): Busine
 /** The values fs_crew_save_business takes (the app's names; only the settings it lists). */
 export function toAddonValues(b: Business): Record<string, unknown> {
   const pcts = (b.discounts ?? []).flatMap((d) => (d.pct !== undefined && d.pct > 0 && d.pct <= 100 ? [d.pct] : []));
+  // The add-on refuses a handle with a space and a link without http(s)://, and one refused field stops the whole save, so tidy them first.
+  const handle = (v: string) => v.replace(/\s+/g, '');
+  const link = (v: string) => (v.trim() && !/^https?:\/\//i.test(v.trim()) ? `https://${v.trim()}` : v.trim());
   return {
-    cashtag: b.cashtag, venmo: b.venmo, zelle: b.zelle, reviewUrl: b.reviewUrl,
+    cashtag: handle(b.cashtag), venmo: handle(b.venmo), zelle: b.zelle, reviewUrl: link(b.reviewUrl),
     textOnMyWay: b.textOnMyWay, textEta: b.textEta, textConfirm: b.textConfirm ?? '', textReview: b.textReview,
     planHeading: b.planHeading ?? '', paymentsHeading: b.paymentsHeading ?? '',
     customerTypes: b.customerTypes ?? [], useOdooLogo: b.useOdooLogo === true,
@@ -206,7 +209,7 @@ export async function companyDetails(client: Caller): Promise<{ name: string; ph
 }
 
 /** Whether two sets of details are the same. */
-export const sameBusiness = (a: Business, b: Business) => ([...Object.keys(EMPTY_BUSINESS), 'discounts', 'planHeading', 'paymentsHeading', 'customerTypes', 'useOdooLogo'] as (keyof Business)[]).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+export const sameBusiness = (a: Business, b: Business) => ([...Object.keys(EMPTY_BUSINESS), 'textConfirm', 'discounts', 'planHeading', 'paymentsHeading', 'customerTypes', 'useOdooLogo'] as (keyof Business)[]).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
 /**
  * The terms-and-conditions line for a new quotation: the company's terms
