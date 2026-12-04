@@ -7,6 +7,7 @@
  * written over Odoo by themselves. Renders nothing.
  */
 import { useCallback, useEffect, useRef } from 'react';
+import { refreshAddon } from '../lib/addonStatus';
 import { refreshBrandIfStale } from '../lib/companyBrand';
 import { refreshIndustry } from '../lib/industry';
 import { log } from '../lib/log';
@@ -32,6 +33,7 @@ export function OdooSettingsSync() {
     if (!client || running.current) return;
     running.current = true;
     try {
+      await refreshAddon(client);
       await refreshBrandIfStale(client);
       await refreshIndustry(client).catch((e) => log.warn('odoo', `industry sync: ${message(e)}`));
       const edit = pendingBusiness();

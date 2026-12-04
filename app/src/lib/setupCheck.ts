@@ -3,6 +3,7 @@
  * marked found or missing with how to fix it. It only reads; nothing in Odoo
  * is changed. Kept free of React so it can be tested with a fake Odoo.
  */
+import { addonInfo, addonLine } from './addonStatus';
 import type { OdooSession } from './odoo';
 import { recurringSupport } from './odooRecurring';
 
@@ -63,6 +64,17 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
   }
   const s = c.session;
   const out: CheckResult[] = [{ id: 'signin', label: 'Signed in to Odoo', state: 'ok', detail: `As ${s.name || 'you'}.` }];
+
+  // The optional FS Crew add-on: informational when it isn't there; a warning when it and the app don't fit.
+  const addon = addonInfo();
+  const line = addonLine(addon);
+  out.push({
+    id: 'addon',
+    label: 'FS Crew add-on',
+    state: line.state === 'warn' ? 'warn' : 'ok',
+    detail: line.text,
+    ...(addon.state === 'old' ? { fix: 'In Odoo, Settings > FS Crew > Update now, then sign in again on the phone.' } : addon.state === 'newer' ? { fix: 'Update the phone app so it understands this add-on.' } : {}),
+  });
 
   out.push(
     s.kind === 'oca'
