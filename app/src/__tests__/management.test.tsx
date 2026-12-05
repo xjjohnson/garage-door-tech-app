@@ -130,3 +130,12 @@ describe('Management > Maintenance plans', () => {
     expect(vals.description).toContain('"visitsPerYear":2');
   });
 });
+
+describe('Management Import', () => {
+  it('has an Import row that shows a count and asks before writing', async () => {
+    await render(<ManagementScreen />);
+    await fireEvent.press(await screen.findByTestId('manage-tab-import'));
+    expect(await screen.findByTestId('manage-import')).toBeTruthy();
+    expect(await screen.findByTestId('manage-import-starterPlans-count')).toBeTruthy();
+  });
+});

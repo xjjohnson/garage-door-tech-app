@@ -54,9 +54,10 @@ import { TextsTab } from './TextsTab';
 import { LimitsTab } from './LimitsTab';
 import { IndustryTab } from './IndustryTab';
 import { ColorsTab } from './ColorsTab';
+import { ImportTab } from './ImportTab';
 import { makeStyles } from '../lib/makeStyles';
 
-type Tab = 'customerTypes' | 'jobTypes' | 'templates' | 'parts' | 'techs' | 'roles' | 'trucks' | 'plans' | 'discounts' | 'pricelists' | 'texts' | 'checklists' | 'business' | 'limits' | 'industry' | 'colors';
+type Tab = 'customerTypes' | 'jobTypes' | 'templates' | 'parts' | 'techs' | 'roles' | 'trucks' | 'plans' | 'discounts' | 'pricelists' | 'texts' | 'checklists' | 'business' | 'limits' | 'industry' | 'colors' | 'import';
 const GROUPS: MenuGroup<Tab>[] = [
   {
     title: 'Jobs and scheduling',
@@ -100,6 +101,7 @@ const GROUPS: MenuGroup<Tab>[] = [
       { id: 'business', label: 'Your business', detail: 'Name, payment handles, review link' },
       { id: 'industry', label: 'Industry', detail: 'Which tools your business uses' },
       { id: 'colors', label: 'Colors', detail: 'The app color for your company' },
+      { id: 'import', label: 'Import', detail: 'Set up what Odoo is missing, like plan templates' },
     ],
   },
 ];
@@ -151,6 +153,7 @@ export function ManagementScreen() {
           {tab === 'texts' ? <TextsTab canEdit={owner === true} /> : null}
           {tab === 'limits' ? <LimitsTab client={client} canEdit={owner === true} /> : null}
           {tab === 'industry' ? <IndustryTab client={client} canEdit={owner === true} /> : null}
+          {tab === 'import' ? <ImportTab client={client} canEdit={owner === true} /> : null}
           {tab === 'colors' ? <ColorsTab client={client} canEdit={owner === true} /> : null}
           {tab === 'checklists' ? <ChecklistsScreen /> : null}
           {tab === 'business' ? <BusinessScreen /> : null}
