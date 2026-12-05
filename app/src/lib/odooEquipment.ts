@@ -34,11 +34,31 @@ export interface EquipmentItem {
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** The add-on's warranty fields for an item (start, ends, where it came from), or nothing. */
-export function warrantyVals(item: Pick<EquipmentItem, 'warranty'>): Record<string, unknown> {
+/** The real warranty date fields this Odoo's equipment has (found with fields_get), by what they hold. */
+export interface WarrantyFields {
+  /** OCA fieldservice_equipment_warranty: warranty_start_date. */
+  start?: string;
+  /** OCA warranty_end_date: the parts end. */
+  partsEnd?: string;
+  /** FS Crew add-on 1.2.0: fs_crew_labor_end. */
+  laborEnd?: string;
+}
+
+/** Which warranty date fields exist, from a fields_get answer. A missing field is simply left out; nothing is turned on. */
+export function warrantyFieldsIn(f: Record<string, { type?: string; readonly?: boolean }>): WarrantyFields {
+  const ok = (n: string) => (f[n] && (f[n]!.type === 'date' || f[n]!.type === 'datetime') ? n : undefined);
+  return { start: ok('warranty_start_date'), partsEnd: ok('warranty_end_date'), laborEnd: ok('fs_crew_labor_end') };
+}
+
+/** The date fields to write for an item: only those this Odoo has. Parts end goes to the OCA end date, labor end to the add-on's field. */
+export function warrantyVals(item: Pick<EquipmentItem, 'warranty'>, fields?: WarrantyFields): Record<string, unknown> {
   const w = item.warranty;
-  if (!w || (!w.partsEnd && !w.laborEnd)) return {};
-  return { fs_crew_warranty_start: w.start, ...(w.partsEnd ? { fs_crew_parts_end: w.partsEnd } : {}), ...(w.laborEnd ? { fs_crew_labor_end: w.laborEnd } : {}), ...(w.source ? { fs_crew_warranty_source: w.source } : {}) };
+  if (!w || !fields || (!w.partsEnd && !w.laborEnd)) return {};
+  const out: Record<string, unknown> = {};
+  if (fields.start && w.partsEnd) out[fields.start] = w.start;
+  if (fields.partsEnd && w.partsEnd) out[fields.partsEnd] = w.partsEnd;
+  if (fields.laborEnd && w.laborEnd) out[fields.laborEnd] = w.laborEnd;
+  return out;
 }
 
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -65,12 +85,19 @@ export function mergeNotes(existing: string, item: Pick<EquipmentItem, 'key' | '
   return existing.trim() ? `${existing.trim()}\n\n${block}` : block;
 }
 
+export interface EquipmentReady {
+  htmlNotes: boolean;
+  product: boolean;
+  /** Real warranty date fields found; absent or empty means the notes text is all there is. */
+  dates?: WarrantyFields;
+}
+
 /** Whether this Odoo has equipment, and what its records can hold. Null when it doesn't. */
-export async function equipmentReady(client: Caller): Promise<{ htmlNotes: boolean; product: boolean } | null> {
+export async function equipmentReady(client: Caller): Promise<EquipmentReady | null> {
   try {
-    const f = (await client.call('fsm.equipment', 'fields_get', [], { attributes: ['type'] })) as Record<string, { type?: string }>;
+    const f = (await client.call('fsm.equipment', 'fields_get', [], { attributes: ['type', 'readonly'] })) as Record<string, { type?: string; readonly?: boolean }>;
     if (!f.location_id || !f.name) return null;
-    return { htmlNotes: f.notes?.type === 'html', product: !!f.product_id };
+    return { htmlNotes: f.notes?.type === 'html', product: !!f.product_id, dates: warrantyFieldsIn(f) };
   } catch {
     return null;
   }
@@ -91,22 +118,21 @@ const fromHtml = (h: string) => h.replace(/<\/p>\s*<p>/g, '\n').replace(/<br\s*\
  * it before (found by the key in its notes), else makes one. Returns how
  * many were written.
  */
-export async function sendEquipment(client: Caller, locationId: number, items: EquipmentItem[], ready: { htmlNotes: boolean; product: boolean }, orderId?: number): Promise<number> {
+export async function sendEquipment(client: Caller, locationId: number, items: EquipmentItem[], ready: EquipmentReady, orderId?: number): Promise<number> {
   if (!items.length) return 0;
   const there = (await client.call('fsm.equipment', 'search_read', [[['location_id', '=', locationId]]], { fields: ['name', 'notes'], limit: 200 })) as { id: number; name?: unknown; notes?: unknown }[];
   const notesOf = (r: { notes?: unknown }) => (ready.htmlNotes ? fromHtml(plain(r.notes)) : plain(r.notes));
   let n = 0;
   const ids: number[] = [];
-  const real = addonHas('equipment_warranty');
   for (const item of items) {
     const match = there.find((r) => notesOf(r).includes(marker(item.key)));
     const text = mergeNotes(match ? notesOf(match) : '', item);
     const notes = ready.htmlNotes ? toHtml(text) : text;
     if (match) {
-      await client.call('fsm.equipment', 'write', [[match.id], { notes, ...(real ? warrantyVals(item) : {}) }]);
+      await client.call('fsm.equipment', 'write', [[match.id], { notes, ...warrantyVals(item, ready.dates) }]);
       ids.push(match.id);
     } else {
-      const vals = { name: item.name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...(real ? warrantyVals(item) : {}) };
+      const vals = { name: item.name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...warrantyVals(item, ready.dates) };
       // With the add-on the item's own key is the request id, so a resend after a lost reply never makes two.
       const made = addonHas('request_ids') ? await createOnce(client, 'fsm.equipment', item.key, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
       if (typeof made === 'number') ids.push(made);

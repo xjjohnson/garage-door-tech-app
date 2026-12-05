@@ -26,8 +26,9 @@ export type AddonFeature =
   | 'roles'
   | 'access'
   | 'push'
-  // Not in the add-on right now; the phone keeps its use of them in case the add-on brings them back (issues 42 and 43 on fs-crew-odoo).
-  | 'equipment_warranty'
+  // Add-on 1.2.0. Informational only: the phone finds the labor end field with fields_get, so older add-ons and plain Odoo work the same.
+  | 'equipment_labor_end'
+  // Not in the add-on right now; the phone keeps its use of them in case the add-on brings them back (issue 43 on fs-crew-odoo).
   | 'maintenance_plans'
   | 'save_plans';
 

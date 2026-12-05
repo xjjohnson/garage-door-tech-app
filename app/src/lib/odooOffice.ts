@@ -367,11 +367,13 @@ export function parseWarranty(notes: string): { partsUntil?: number; laborUntil?
 }
 
 /** Equipment still under warranty today, soonest ending first. */
-export function coveredNow(items: { equipmentId: number; name: string; customer: string; notes: string }[], now: number): Covered[] {
+export function coveredNow(items: { equipmentId: number; name: string; customer: string; notes: string; partsUntil?: number; laborUntil?: number }[], now: number): Covered[] {
   const today = new Date(now).setHours(0, 0, 0, 0);
   return items
     .flatMap((i): Covered[] => {
-      const w = parseWarranty(i.notes);
+      const n = parseWarranty(i.notes);
+      // Real date fields win; the notes text fills in what they leave empty.
+      const w = { ...n, ...(i.partsUntil !== undefined ? { partsUntil: i.partsUntil } : {}), ...(i.laborUntil !== undefined ? { laborUntil: i.laborUntil } : {}) };
       const ends = [w.partsUntil, w.laborUntil].filter((x): x is number => x !== undefined);
       const until = ends.length ? Math.max(...ends) : 0;
       return until >= today ? [{ equipmentId: i.equipmentId, name: i.name, customer: i.customer, ...w, until }] : [];
@@ -380,8 +382,19 @@ export function coveredNow(items: { equipmentId: number; name: string; customer:
 }
 
 export async function warrantyList(c: Client, now: number): Promise<Covered[]> {
-  const r = await rows(c, 'fsm.equipment', [['notes', 'ilike', 'Warranty on']], ['name', 'notes', 'location_id'], { limit: 1000 });
-  return coveredNow(r.map((x) => ({ equipmentId: x.id as number, name: str(x.name), customer: m2o(x.location_id)?.name ?? '', notes: str(x.notes) })), now);
+  // Real date fields when this Odoo has them (OCA warranty_end_date, add-on fs_crew_labor_end); the notes text covers older equipment and plain Odoo.
+  let dateFields: string[] = [];
+  try {
+    const f = (await c.call('fsm.equipment', 'fields_get', [], { attributes: ['type'] })) as Record<string, { type?: string }>;
+    dateFields = ['warranty_end_date', 'fs_crew_labor_end'].filter((n) => f[n]?.type === 'date');
+  } catch {
+    // Notes only.
+  }
+  const today = new Date(now).toISOString().slice(0, 10);
+  const domain: unknown[] = dateFields.length ? [...Array(dateFields.length).fill('|'), ['notes', 'ilike', 'Warranty on'], ...dateFields.map((n) => [n, '>=', today])] : [['notes', 'ilike', 'Warranty on']];
+  const r = await rows(c, 'fsm.equipment', domain, ['name', 'notes', 'location_id', ...dateFields], { limit: 1000 });
+  const day = (v: unknown) => (typeof v === 'string' && v.length >= 10 ? Date.parse(`${v.slice(0, 10)} 12:00:00`) || undefined : undefined);
+  return coveredNow(r.map((x) => ({ equipmentId: x.id as number, name: str(x.name), customer: m2o(x.location_id)?.name ?? '', notes: str(x.notes), partsUntil: day(x.warranty_end_date), laborUntil: day(x.fs_crew_labor_end) })), now);
 }
 
 // ---- Plans about to renew ----

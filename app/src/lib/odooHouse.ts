@@ -7,7 +7,6 @@
  * fields_get lists are read, so an older Odoo just shows less. Kept free of
  * React; the client is passed in.
  */
-import { addonHas } from './addonStatus';
 import type { OdooClient } from './odoo';
 import { odooTime } from './odoo';
 import { addressParts } from './geocode';
@@ -78,15 +77,15 @@ const parseDay = (t: string): number | undefined => {
   return Number.isNaN(ms) ? undefined : ms;
 };
 
-const END_FIELDS = ['fs_crew_parts_end', 'fs_crew_labor_end'];
+const END_FIELDS = ['warranty_end_date', 'fs_crew_labor_end'];
 
-/** The add-on's warranty fields to read, when it is installed and this Odoo has them. */
-const warrantyFields = (eqFields: string[]): string[] => (addonHas('equipment_warranty') ? END_FIELDS.filter((f) => eqFields.includes(f)) : []);
+/** The real warranty end fields to read: whichever this Odoo has (OCA parts end, add-on labor end). */
+const warrantyFields = (eqFields: string[]): string[] => END_FIELDS.filter((f) => eqFields.includes(f));
 
-/** The warranty end dates from the add-on's real fields (they come first); the notes fill in only what the fields leave empty. */
+/** The warranty end dates from the real fields (OCA warranty_end_date for parts, add-on fs_crew_labor_end for labor) (they come first); the notes fill in only what the fields leave empty. */
 export function withRealWarranty<T extends Pick<HouseEquipment, 'partsUntil' | 'laborUntil'>>(r: Record<string, unknown>, from: T): T {
   const day = (v: unknown) => (typeof v === 'string' && v.length >= 10 ? parseDay(v.slice(0, 10)) : undefined);
-  const parts = day(r.fs_crew_parts_end);
+  const parts = day(r.warranty_end_date);
   const labor = day(r.fs_crew_labor_end);
   return { ...from, ...(parts !== undefined ? { partsUntil: parts } : {}), ...(labor !== undefined ? { laborUntil: labor } : {}) };
 }
