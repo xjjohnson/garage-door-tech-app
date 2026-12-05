@@ -67,7 +67,7 @@ add an Android app with package `com.xjjohnson.garagedoortech`, download its
 `google-services.json`. Open the file as text, copy everything in it, and add
 a repo secret named `GOOGLE_SERVICES_JSON` (Settings > Secrets and variables >
 Actions) with the whole text as its value. No computer tools are needed. A
-base64-encoded copy in `GOOGLE_SERVICES_JSON_BASE64` also works. Never commit
+secret named `GOOGLE_SERVICES_JSON_BASE64` works too, holding either the plain text or a base64-encoded copy. Never commit
 the file or paste it in chat or an issue. The build writes it on the runner
 only, never prints it, and stops if it is for another app. Without a secret the
 APK still builds, just without push.
