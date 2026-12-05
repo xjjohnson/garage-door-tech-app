@@ -124,10 +124,10 @@ export async function refreshAddon(c: Caller): Promise<AddonInfo> {
 
 /** The line for the Developer screen and the setup check. */
 export function addonLine(a: AddonInfo): { state: 'ok' | 'warn' | 'info'; text: string } {
-  if (a.state === 'absent') return { state: 'info', text: 'FS Crew add-on: not installed. The app uses its own way for roles, settings and plans.' };
+  if (a.state === 'absent') return { state: 'info', text: 'FS Crew add-on: not installed (optional). Everything works with plain Odoo. The add-on only adds repeat-safe saves (no double records after a bad signal), push alerts and the labor warranty end date.' };
   const v = a.version ? ` ${a.version}` : '';
   if (a.state === 'old') return { state: 'warn', text: `FS Crew add-on${v}: older than this app wants. Update it in Odoo (Settings, FS Crew).` };
-  if (a.state === 'newer') return { state: 'warn', text: `FS Crew add-on${v}: newer than this app understands. Update the phone app. Until then the app uses its own way.` };
+  if (a.state === 'newer') return { state: 'warn', text: `FS Crew add-on${v}: newer than this app understands. Update the phone app. Until then the app works as it does with plain Odoo.` };
   const parts = Object.entries(a.modules).map(([k, ver]) => `${k} ${ver}`);
   return { state: 'ok', text: `FS Crew add-on${v}: installed${parts.length ? ` (${parts.join(', ')})` : ''}.${a.restartPending ? ' A restart is waiting in Odoo.' : ''}` };
 }
