@@ -51,10 +51,12 @@ export const isPlanAgreement = (a: Pick<AgreementRow, 'name' | 'notes'>, plans: 
 export function planRecords(agreements: AgreementRow[], repeats: RepeatRow[], plans: MaintenancePlan[], today: string): PlanRecord[] {
   const t = dayNumber(today);
   return agreements
-    .filter((a) => a.active && isPlanAgreement(a, plans))
+    .filter((a) => a.active && (isPlanAgreement(a, plans) || repeats.some((r) => r.agreementId === a.id && !!r.templateName && plans.some((p) => p.name.toLowerCase() === r.templateName!.toLowerCase()))))
     .map((a): PlanRecord => {
-      const planId = planOf(a, plans);
       const mine = repeats.filter((r) => r.agreementId === a.id);
+      // The recurring template on a visit is a real Odoo field, so it names the plan even when the agreement's own name was changed.
+      const templated = mine.map((r) => r.templateName?.toLowerCase()).find((n): n is string => !!n && plans.some((p) => p.name.toLowerCase() === n));
+      const planId = (templated ? plans.find((p) => p.name.toLowerCase() === templated)?.id : undefined) ?? planOf(a, plans);
       const daysLeft = a.end ? dayNumber(a.end) - t : undefined;
       const notice = plans.find((p) => p.id === planId)?.noticeDays ?? 30;
       const live = mine.filter((r) => r.status === 'Active' || r.status === 'Paused');

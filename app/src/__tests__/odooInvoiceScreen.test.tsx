@@ -107,6 +107,10 @@ function fakeOdoo() {
         const d = args[0] as [string, string, unknown][];
         return reply(d[0][2] === 'cash' ? [] : [11]);
       }
+      case 'account.journal.search_read':
+        return reply([{ id: 11, name: 'Bank', type: 'bank' }]);
+      case 'account.payment.search_read':
+        return reply([]);
       case 'account.payment.register.create':
         return reply(40 + calls.filter((c) => c.method === 'create' && c.model === 'account.payment.register').length);
       case 'account.payment.register.action_create_payments': {

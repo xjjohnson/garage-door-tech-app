@@ -10,6 +10,8 @@
  * product, made in Odoo the first time it's needed. Odoo applies its own taxes
  * for each product, so the Odoo total is shown back on the phone.
  */
+import { addonHas } from './addonStatus';
+import { createOnce } from './addonCreate';
 import type { OdooClient } from './odoo';
 import { formatMoney, type OdooLink } from './prices';
 import type { PayMethod, Payment } from './invoices';
@@ -122,9 +124,11 @@ async function prepare(client: OdooClient, lines: QuoteLine[], links: Record<str
 export const orderRef = (tierLabel: string, address: string) => [tierLabel, address.trim()].filter(Boolean).join(' · ');
 
 /** Sends the option the customer picked as a confirmed sales order. */
-export async function sendOrder(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, shipId?: number): Promise<OdooRef> {
+export async function sendOrder(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, shipId?: number, requestId?: string): Promise<OdooRef> {
   const order_line = (await prepare(client, lines, links, 'product_uom_qty')).map((v) => [0, 0, v]);
-  const id = (await client.call('sale.order', 'create', [{ partner_id: partnerId, client_order_ref: ref || false, ...(shipId ? { partner_shipping_id: shipId } : {}), order_line }])) as number;
+  const vals = { partner_id: partnerId, client_order_ref: ref || false, ...(shipId ? { partner_shipping_id: shipId } : {}), order_line };
+  // With the add-on the request id makes a resend after a lost reply return the first order instead of a second one.
+  const id = requestId && addonHas('request_ids') ? await createOnce(client, 'sale.order', requestId, vals) : ((await client.call('sale.order', 'create', [vals])) as number);
   await client.call('sale.order', 'action_confirm', [[id]]);
   const [row] = (await client.call('sale.order', 'read', [[id]], { fields: ['name'] })) as { name?: string }[];
   return { id, name: row?.name ?? `#${id}` };
@@ -135,7 +139,7 @@ export async function sendOrder(client: OdooClient, partnerId: number, lines: Qu
  * finished offline): the ticket's draft quotation gets the invoice's lines
  * and is confirmed, or, if there's no draft left, a new order is made.
  */
-export async function confirmOrderFor(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, draft?: OdooRef, shipId?: number): Promise<OdooRef> {
+export async function confirmOrderFor(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, draft?: OdooRef, shipId?: number, requestId?: string): Promise<OdooRef> {
   if (draft) {
     const [row] = (await client.call('sale.order', 'read', [[draft.id]], { fields: ['state', 'name'] })) as { state?: string; name?: string }[];
     if (row?.state === 'draft' || row?.state === 'sent') {
@@ -145,14 +149,14 @@ export async function confirmOrderFor(client: OdooClient, partnerId: number, lin
       return { id: draft.id, name: row.name ?? draft.name };
     }
   }
-  return sendOrder(client, partnerId, lines, links, ref, shipId);
+  return sendOrder(client, partnerId, lines, links, ref, shipId, requestId);
 }
 
 /**
  * Sends an invoice and posts it. When the job's sales order is in Odoo, the
  * invoice lines are tied to its lines, so Odoo shows the order as invoiced.
  */
-export async function sendInvoice(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, order?: OdooRef, shipId?: number): Promise<OdooInvoiceState> {
+export async function sendInvoice(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, order?: OdooRef, shipId?: number, requestId?: string): Promise<OdooInvoiceState> {
   const vals = await prepare(client, lines, links, 'quantity');
   if (order) {
     const orderLines = (await client.call('sale.order.line', 'search_read', [[['order_id', '=', order.id], ['display_type', '=', false]]], { fields: ['id'], order: 'sequence asc, id asc' })) as { id: number }[];
@@ -170,7 +174,9 @@ export async function sendInvoice(client: OdooClient, partnerId: number, lines: 
       // The order's note is a nice-to-have; the invoice goes out clean.
     }
   }
-  const id = (await client.call('account.move', 'create', [{ move_type: 'out_invoice', partner_id: partnerId, ref: ref || false, narration, ...(shipId ? { partner_shipping_id: shipId } : {}), ...(order ? { invoice_origin: order.name } : {}), invoice_line_ids: vals.map((v) => [0, 0, v]) }])) as number;
+  const moveVals = { move_type: 'out_invoice', partner_id: partnerId, ref: ref || false, narration, ...(shipId ? { partner_shipping_id: shipId } : {}), ...(order ? { invoice_origin: order.name } : {}), invoice_line_ids: vals.map((v) => [0, 0, v]) };
+  // With the add-on the request id makes a resend after a lost reply return the first invoice. Posting an already posted invoice does nothing.
+  const id = requestId && addonHas('request_ids') ? await createOnce(client, 'account.move', requestId, moveVals) : ((await client.call('account.move', 'create', [moveVals])) as number);
   await postMove(client, id);
   return readInvoice(client, id, []);
 }
@@ -263,31 +269,55 @@ async function readLines(client: OdooClient, ids: unknown): Promise<OdooInvoiceL
 /** Cash goes to a cash journal; checks and the payment apps to the bank. */
 export const journalType = (m: PayMethod): 'cash' | 'bank' => (m === 'cash' ? 'cash' : 'bank');
 
+/** The words a journal's name carries for each way of paying, so a journal named "Venmo" gets Venmo payments. */
+const JOURNAL_WORDS: Record<PayMethod, RegExp> = { cash: /\bcash\b(?!\s*app)/i, check: /cheque|check/i, cashapp: /cash\s*app/i, venmo: /venmo/i, zelle: /zelle/i };
+
+/** The journal a payment goes to: one named for its method when Odoo has one, else the first cash or bank journal of the right type, else any. */
+export function pickJournal(journals: { id: number; name: string; type: string }[], m: PayMethod): number | undefined {
+  const named = journals.find((j) => JOURNAL_WORDS[m].test(j.name));
+  if (named) return named.id;
+  return (journals.find((j) => j.type === journalType(m)) ?? journals[0])?.id;
+}
+
+/** The tag in a payment's memo that finds it again: a retry after a lost reply must not register it twice. */
+export const paymentTag = (id: string) => `[app ${id}]`;
+
 /** Registers phone payments in Odoo the way its Register Payment button does. Returns the ids that went through. */
 export async function sendPayments(client: OdooClient, invoiceId: number, payments: Payment[], methodLabel: (m: PayMethod) => string): Promise<string[]> {
-  const journals = new Map<string, number>();
+  let journals: { id: number; name: string; type: string }[] | undefined;
   const sent: string[] = [];
   for (const p of payments) {
-    const type = journalType(p.method);
-    if (!journals.has(type)) {
-      const ids = (await client.call('account.journal', 'search', [[['type', '=', type]]], { limit: 1 })) as number[];
-      // No cash journal: fall back to the bank one.
-      const fallback = ids[0] ?? ((await client.call('account.journal', 'search', [[['type', 'in', ['bank', 'cash']]]], { limit: 1 })) as number[])[0];
-      if (!fallback) throw new Error('Odoo has no bank or cash journal to record payments in.');
-      journals.set(type, fallback);
+    const tag = paymentTag(p.id);
+    // A reply lost after Odoo made the payment leaves the phone thinking it is unsent: look for its tag first.
+    if (await paymentThere(client, tag)) {
+      sent.push(p.id);
+      continue;
     }
+    journals ??= (await client.call('account.journal', 'search_read', [[['type', 'in', ['bank', 'cash']]]], { fields: ['name', 'type'], order: 'id asc', limit: 50 })) as { id: number; name: string; type: string }[];
+    const journal = pickJournal(journals ?? [], p.method);
+    if (!journal) throw new Error('Odoo has no bank or cash journal to record payments in.');
     const context = { active_model: 'account.move', active_ids: [invoiceId] };
-    const memo = [methodLabel(p.method), p.reference].filter(Boolean).join(' ');
+    const memo = [methodLabel(p.method), p.reference, tag].filter(Boolean).join(' ');
     const wizard = (await client.call(
       'account.payment.register',
       'create',
-      [{ amount: p.amount / 100, payment_date: localDay(p.at), journal_id: journals.get(type), communication: memo }],
+      [{ amount: p.amount / 100, payment_date: localDay(p.at), journal_id: journal, communication: memo }],
       { context },
     )) as number;
     await client.call('account.payment.register', 'action_create_payments', [[wizard]], { context });
     sent.push(p.id);
   }
   return sent;
+}
+
+/** Whether a payment with this tag is already in Odoo. When Odoo can't say, it counts as not there. */
+async function paymentThere(client: Pick<OdooClient, 'call'>, tag: string): Promise<boolean> {
+  try {
+    const rows = (await client.call('account.payment', 'search_read', [[['memo', 'ilike', tag]]], { fields: ['id'], limit: 1 })) as unknown[];
+    return Array.isArray(rows) && rows.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**
