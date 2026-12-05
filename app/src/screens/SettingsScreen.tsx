@@ -13,6 +13,8 @@ import { loadThemePref, saveThemePref, ThemePref } from '../lib/themePref';
 import { useInvoices } from '../lib/useInvoices';
 import { useDepartments, useOwner } from '../lib/useDepartments';
 import { useOdoo } from '../lib/useOdoo';
+import { deviceNotifications, loadPushPref, PushDevice, savePushPref, sendTestPush, syncPush } from '../lib/push';
+import { PUSH_LINE, setPushState, usePushState } from '../lib/pushState';
 import { colors, look as drawnLook, themeDef, scheme, touch, type, bw, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
@@ -22,6 +24,8 @@ interface Props {
   restart?: () => Promise<unknown>;
   buildInfo?: string;
   channel?: string | null;
+  /** The phone's notification system; tests pass a fake. Left out, the real one (Johnsons build on an Android phone only). */
+  pushDevice?: PushDevice | null;
 }
 
 const CHECK_NOTE: Record<OtaCheck, string> = {
@@ -36,7 +40,7 @@ const CHECK_NOTE: Record<OtaCheck, string> = {
  * manual update check, the business details on invoices, the Odoo sign-in
  * for team jobs, and backups. Day-to-day buttons stay on Jobs.
  */
-export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAsync(), buildInfo = BUILD_INFO, channel = UPDATE_CHANNEL }: Props) {
+export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAsync(), buildInfo = BUILD_INFO, channel = UPDATE_CHANNEL, pushDevice }: Props) {
   const styles = useStyles();
   const { access } = useDepartments();
   const { business } = useInvoices();
@@ -54,6 +58,28 @@ export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAs
       taps.current = [];
       router.push('/developer');
     }
+  };
+
+  const push = useRef<PushDevice | null | undefined>(pushDevice);
+  if (push.current === undefined) push.current = deviceNotifications();
+  const pushState = usePushState();
+  const [pushOn, setPushOn] = useState(true);
+  const [pushNote, setPushNote] = useState('');
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    loadPushPref().then(setPushOn);
+  }, []);
+  const choosePush = async (on: boolean) => {
+    setPushOn(on);
+    await savePushPref(on);
+    if (odoo.client) setPushState(await syncPush(odoo.client, push.current ?? null, { ask: true }));
+  };
+  const testPush = async () => {
+    setPushBusy(true);
+    setPushNote('');
+    const r = await sendTestPush(odoo.client, push.current ?? null).catch(() => ({ text: "Couldn't send a test." }));
+    setPushNote(r.text);
+    setPushBusy(false);
   };
 
   const [shareLocation, setShareLocation] = useState(true);
@@ -121,6 +147,21 @@ export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAs
         }}
       />
       <Text style={styles.shareNote}>While you are clocked in and the app is open, your position goes to your own Odoo so the dispatcher can see where your truck is. Nothing is sent anywhere else.</Text>
+
+      {push.current ? (
+        <>
+          <Caption>Alerts</Caption>
+          <Segmented<'on' | 'off'>
+            testID="settings-push"
+            options={[{ value: 'on', label: 'Job alerts on' }, { value: 'off', label: 'Off' }]}
+            value={pushOn ? 'on' : 'off'}
+            onChange={(v) => choosePush(v === 'on')}
+          />
+          <Text style={styles.shareNote} testID="settings-push-note">{pushState ? PUSH_LINE[pushState] : 'Alerts from Odoo, such as a new job given to you, show on this phone.'}</Text>
+          <Action label={pushBusy ? 'Sending...' : 'Send a test notification to this phone'} disabled={pushBusy} onPress={testPush} testID="settings-push-test" />
+          {pushNote ? <Text style={styles.note} testID="settings-push-result" accessibilityLiveRegion="polite">{pushNote}</Text> : null}
+        </>
+      ) : null}
 
       <Caption>Appearance</Caption>
       <Segmented<ThemePref>

@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Firebase file for push alerts: written by the build from a secret, never committed.
+google-services.json

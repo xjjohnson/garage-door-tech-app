@@ -21,6 +21,7 @@ import { OdooChecklistSync } from '../components/OdooChecklistSync';
 import { OdooReportSync } from '../components/OdooReportSync';
 import { OdooEquipmentSync } from '../components/OdooEquipmentSync';
 import { OdooAttendanceSync } from '../components/OdooAttendanceSync';
+import { PushSync } from '../components/PushSync';
 import { DatabaseBanner } from '../components/DatabaseBanner';
 import { TestModeBanner } from '../components/TestModeBanner';
 import { OdooLocationSync } from '../components/OdooLocationSync';
@@ -93,6 +94,7 @@ export default function RootLayout() {
                             <OdooLocationSync />
                             <OdooEquipmentSync />
                             <OdooInvoicesSync />
+                            <PushSync />
                             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
                               <Stack.Screen name="(tabs)" />
                               <Stack.Screen name="roles" options={{ gestureEnabled: false }} />

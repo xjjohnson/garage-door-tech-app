@@ -3,7 +3,7 @@
     "name": "Johnsons",
     "slug": "tech-app",
     "scheme": "garagedoortech",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -36,7 +36,7 @@
       "fallbackToCacheTimeout": 0
     },
     "extra": {
-      "release": "0.6.80",
+      "release": "0.7.0",
       "eas": {
         "projectId": "2b70a853-c332-49ea-8fde-4678952d9d87"
       }
@@ -73,6 +73,12 @@
         }
       ],
       "expo-sqlite",
+      [
+        "expo-notifications",
+        {
+          "color": "#002D04"
+        }
+      ],
       "./plugins/withReleaseSigning"
     ]
   }

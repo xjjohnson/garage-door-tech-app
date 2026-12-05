@@ -3,6 +3,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { Fetch, ODOO_STORAGE_KEY, OdooClient, OdooError, OdooLogin } from './odoo';
 import { loadFeatureFlags } from './featureFlags';
 import { loadAddon } from './addonStatus';
+import { unregisterPush } from './push';
 import { loadIndustry } from './industry';
 import { claimIfUnowned, dataMatches, resumeSwitch, SECRET_KEY } from './dbSwitch';
 import { deviceSnapshots } from './dbSnapshots';
@@ -106,7 +107,12 @@ export function OdooProvider({ children, fetchFn, secrets: givenSecrets }: { chi
     };
   }, [secrets, signIn]);
 
+  const clientRef = useRef<OdooClient | null>(null);
+  clientRef.current = client;
+
   const signOut = useCallback(() => {
+    // Give this phone's push address back first, so the next person on it doesn't get this person's alerts.
+    if (clientRef.current) unregisterPush(clientRef.current).catch(() => undefined);
     attempt.current++;
     setClient(null);
     setStatus('signedOut');
