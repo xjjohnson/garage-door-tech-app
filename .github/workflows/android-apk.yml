@@ -157,7 +157,8 @@ jobs:
       # Push alerts (Johnsons only). The Firebase file comes from a repo secret and
       # is never committed. Easiest: a secret named GOOGLE_SERVICES_JSON holding
       # the whole file as plain text (open the file, copy everything, paste).
-      # GOOGLE_SERVICES_JSON_BASE64 (the file encoded as base64) also works.
+      # GOOGLE_SERVICES_JSON_BASE64 also works, holding either the file encoded as
+      # base64 or the plain text pasted as is.
       # Without either the APK still builds, just without push alerts. A file for
       # the wrong app stops the build now, not on a phone. Contents are never printed.
       - name: Write the Firebase file for push alerts
@@ -180,6 +181,10 @@ jobs:
             rm -f google-services.json
           fi
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            # Pasted as plain text under this name? Use it as is.
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" > google-services.json
+            good && exit 0
+            rm -f google-services.json
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode --ignore-garbage > google-services.json 2>/dev/null || true
             good && exit 0
             rm -f google-services.json
