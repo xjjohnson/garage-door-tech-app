@@ -125,16 +125,30 @@ export async function sendEquipment(client: Caller, locationId: number, items: E
   let n = 0;
   const ids: number[] = [];
   for (const item of items) {
-    const match = there.find((r) => notesOf(r).includes(marker(item.key)));
+    // Found by the key in its notes; failing that, a record on this house with the same name (made by hand or by
+    // an older build) is taken over rather than made again, which Odoo refuses ("Equipment name already exists").
+    const sameName = (r: { name?: unknown }) => typeof r.name === 'string' && r.name.trim().toLowerCase() === item.name.trim().toLowerCase();
+    const match = there.find((r) => notesOf(r).includes(marker(item.key))) ?? there.find((r) => sameName(r) && !notesOf(r).includes(START));
     const text = mergeNotes(match ? notesOf(match) : '', item);
     const notes = ready.htmlNotes ? toHtml(text) : text;
     if (match) {
       await client.call('fsm.equipment', 'write', [[match.id], { notes, ...warrantyVals(item, ready.dates) }]);
       ids.push(match.id);
     } else {
-      const vals = { name: item.name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...warrantyVals(item, ready.dates) };
-      // With the add-on the item's own key is the request id, so a resend after a lost reply never makes two.
-      const made = addonHas('request_ids') ? await createOnce(client, 'fsm.equipment', item.key, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
+      const make = async (name: string, requestId: string) => {
+        const vals = { name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...warrantyVals(item, ready.dates) };
+        // With the add-on the item's own key is the request id, so a resend after a lost reply never makes two.
+        return addonHas('request_ids') ? await createOnce(client, 'fsm.equipment', requestId, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
+      };
+      let made: number;
+      try {
+        made = await make(item.name, item.key);
+      } catch (e) {
+        if (!DUPLICATE_NAME.test(e instanceof Error ? e.message : String(e))) throw e;
+        // The name is taken somewhere Odoo checks but this house's list doesn't show: make it again with the invoice's
+        // number on the name (and a fresh request id, since the add-on may remember the failed one).
+        made = await make(`${item.name} (${item.key.split(':')[0].slice(-6)}-${item.key.split(':').slice(1).join('')})`, `${item.key}:renamed`);
+      }
       if (typeof made === 'number') ids.push(made);
     }
     n += 1;
@@ -153,6 +167,9 @@ export async function linkEquipmentToOrder(client: Caller, orderId: number, equi
     // The equipment is on the house either way.
   }
 }
+
+/** Odoo's refusal when an equipment name is taken. */
+export const DUPLICATE_NAME = /name already exists|already exists/i;
 
 const MAX_PER_LINE = 6;
 

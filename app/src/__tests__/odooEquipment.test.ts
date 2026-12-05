@@ -70,3 +70,25 @@ describe('sending to Odoo', () => {
     expect(create[2][0]).toMatchObject({ name: 'Clopay 16x7 Door', location_id: 77, product_id: 2 });
   });
 });
+
+describe('sendEquipment with a name already taken', () => {
+  const item = { key: 'i1:0:0', name: 'Genie Opener', lines: ['Sold'] };
+  it('takes over a same-named record on the house instead of making another', async () => {
+    const calls: unknown[][] = [];
+    const client = { call: async (m: string, f: string, a: unknown[]) => { calls.push([m, f, a]); return f === 'search_read' ? [{ id: 4, name: 'genie opener', notes: 'Old note' }] : true; } };
+    expect(await sendEquipment(client as never, 77, [item], { htmlNotes: false, product: false })).toBe(1);
+    expect(calls.some((c) => c[1] === 'create')).toBe(false);
+    expect(calls.find((c) => c[1] === 'write')![2]).toEqual([[4], expect.objectContaining({ notes: expect.stringContaining('Old note') })]);
+  });
+  it('makes it again under a numbered name when Odoo says the name exists', async () => {
+    const names: string[] = [];
+    const client = { call: async (m: string, f: string, a: unknown[]) => {
+      if (f === 'search_read') return [];
+      if (f === 'create') { const n = (a[0] as { name: string }).name; names.push(n); if (names.length === 1) throw new Error('Equipment name already exists!'); return 9; }
+      return true;
+    } };
+    expect(await sendEquipment(client as never, 77, [item], { htmlNotes: false, product: false })).toBe(1);
+    expect(names).toHaveLength(2);
+    expect(names[1]).not.toBe(names[0]);
+  });
+});
