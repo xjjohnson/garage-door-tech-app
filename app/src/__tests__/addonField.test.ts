@@ -1,13 +1,14 @@
 import { newRequestId, setAddonForTests } from '../lib/addonStatus';
-import { warrantyVals, sendEquipment, soldEquipment } from '../lib/odooEquipment';
+import { warrantyFieldsIn, warrantyVals, sendEquipment, soldEquipment } from '../lib/odooEquipment';
 import { withRealWarranty } from '../lib/odooHouse';
+import { warrantyList } from '../lib/odooOffice';
 import { createOdooJob } from '../lib/odooJobs';
 import { requestParts } from '../lib/odooPartsRequests';
 import { vehicleVals } from '../lib/odooVehicle';
 import { addonSaveValues, archivePlan, blankPlan, savePlan } from '../lib/maintenancePlans';
 
 type Call = [string, string, unknown[], Record<string, unknown>?];
-const ALL = ['status', 'maintenance_plans', 'request_ids', 'equipment_warranty', 'save_plans'];
+const ALL = ['status', 'maintenance_plans', 'request_ids', 'equipment_labor_end', 'save_plans'];
 
 beforeEach(() => setAddonForTests(null));
 
@@ -51,29 +52,60 @@ describe('jobs and equipment made once', () => {
     expect(c.calls.some(([m, f]) => m === 'fsm.order' && f === 'create')).toBe(false);
   });
 
-  it('writes the equipment warranty to the real fields and makes equipment once by its key', async () => {
+  const DATES = { start: 'warranty_start_date', partsEnd: 'warranty_end_date', laborEnd: 'fs_crew_labor_end' };
+  const item = { key: 'inv1:0:0', name: 'Spring', lines: ['Sold'], warranty: { start: '2026-12-01', partsEnd: '2027-12-01', laborEnd: '2027-03-01', source: 'Invoice 7' } };
+
+  it('writes parts end to the OCA fields and labor end to the add-on field, found by fields_get', async () => {
+    const c = rec((_m, f) => (f === 'create' ? 77 : []));
+    await sendEquipment(c as never, 9, [item], { htmlNotes: false, product: false, dates: DATES });
+    const made = c.calls.find(([, f]) => f === 'create')!;
+    expect(made[2][0]).toMatchObject({ warranty_start_date: '2026-12-01', warranty_end_date: '2027-12-01', fs_crew_labor_end: '2027-03-01' });
+    expect(warrantyVals({}, DATES)).toEqual({});
+  });
+
+  it('with add-on request ids, equipment is made once by its key', async () => {
     setAddonForTests({ features: ALL });
     const c = rec((_m, f) => (f === 'fs_crew_create_once' ? { id: 77, created: true } : []));
-    const item = { key: 'inv1:0:0', name: 'Spring', lines: ['Sold'], warranty: { start: '2026-12-01', partsEnd: '2027-12-01', laborEnd: '2027-03-01', source: 'Invoice 7' } };
-    await sendEquipment(c as never, 9, [item], { htmlNotes: false, product: false });
+    await sendEquipment(c as never, 9, [item], { htmlNotes: false, product: false, dates: DATES });
     const once = c.calls.find(([, f]) => f === 'fs_crew_create_once')!;
     expect(once[2].slice(0, 2)).toEqual(['inv1:0:0', 'fsm.equipment']);
-    expect(once[2][2]).toMatchObject({ fs_crew_warranty_start: '2026-12-01', fs_crew_parts_end: '2027-12-01', fs_crew_labor_end: '2027-03-01', fs_crew_warranty_source: 'Invoice 7' });
-    expect(warrantyVals({})).toEqual({});
+    expect(once[2][2]).toMatchObject({ warranty_end_date: '2027-12-01', fs_crew_labor_end: '2027-03-01' });
     expect(typeof soldEquipment).toBe('function');
   });
 
-  it('without the add-on, equipment is plainly created with no warranty fields', async () => {
+  it('writes only the fields this Odoo has (no add-on: OCA only; neither: notes only)', async () => {
     const c = rec((_m, f) => (f === 'create' ? 78 : []));
-    await sendEquipment(c as never, 9, [{ key: 'k', name: 'S', lines: [], warranty: { start: '2026-12-01', partsEnd: '2027-12-01' } }], { htmlNotes: false, product: false });
-    const made = c.calls.find(([, f]) => f === 'create')!;
-    expect(made[2][0]).not.toHaveProperty('fs_crew_parts_end');
+    await sendEquipment(c as never, 9, [item], { htmlNotes: false, product: false, dates: { start: 'warranty_start_date', partsEnd: 'warranty_end_date' } });
+    const a = c.calls.find(([, f]) => f === 'create')![2][0] as Record<string, unknown>;
+    expect(a).toHaveProperty('warranty_end_date');
+    expect(a).not.toHaveProperty('fs_crew_labor_end');
+    const d = rec((_m, f) => (f === 'create' ? 79 : []));
+    await sendEquipment(d as never, 9, [item], { htmlNotes: false, product: false });
+    const b = d.calls.find(([, f]) => f === 'create')![2][0] as Record<string, unknown>;
+    expect(Object.keys(b).sort()).toEqual(['location_id', 'name', 'notes']);
+  });
+
+  it('finds the warranty fields from a fields_get answer', () => {
+    expect(warrantyFieldsIn({ warranty_start_date: { type: 'date' }, warranty_end_date: { type: 'date' }, fs_crew_labor_end: { type: 'date' } })).toEqual(DATES);
+    expect(warrantyFieldsIn({ name: { type: 'char' } })).toEqual({});
   });
 
   it('shows the real warranty dates first', () => {
-    const w = withRealWarranty({ fs_crew_parts_end: '2027-05-01', fs_crew_labor_end: false }, { partsUntil: 1, laborUntil: 2 });
+    const w = withRealWarranty({ warranty_end_date: '2027-05-01', fs_crew_labor_end: false }, { partsUntil: 1, laborUntil: 2 });
     expect(new Date(w.partsUntil!).getFullYear()).toBe(2027);
     expect(w.laborUntil).toBe(2);
+  });
+
+  it('the office warranty list uses the real dates and still reads notes', async () => {
+    const now = Date.UTC(2026, 11, 5);
+    const calls: string[] = [];
+    const c = { session: { kind: 'oca' }, call: async (_m: string, f: string) => {
+      calls.push(f);
+      if (f === 'fields_get') return { warranty_end_date: { type: 'date' }, fs_crew_labor_end: { type: 'date' } };
+      return [{ id: 1, name: 'Opener', location_id: [2, 'Smith'], notes: '', warranty_end_date: '2027-05-01', fs_crew_labor_end: false }, { id: 2, name: 'Door', location_id: [3, 'Lee'], notes: 'Warranty on parts until Mar 3, 2027', warranty_end_date: false, fs_crew_labor_end: false }];
+    } };
+    const list = await warrantyList(c as never, now);
+    expect(list.map((x) => x.name)).toEqual(['Door', 'Opener']);
   });
 });
 
