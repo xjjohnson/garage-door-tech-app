@@ -5,6 +5,7 @@ import { loadFeatureFlags } from './featureFlags';
 import { loadAddon } from './addonStatus';
 import { unregisterPush } from './push';
 import { loadIndustry } from './industry';
+import { resetPaymentAccess } from './odooPayments';
 import { claimIfUnowned, dataMatches, resumeSwitch, SECRET_KEY } from './dbSwitch';
 import { deviceSnapshots } from './dbSnapshots';
 import { deviceSecrets, SecretStore } from './secrets';
@@ -65,6 +66,7 @@ export function OdooProvider({ children, fetchFn, secrets: givenSecrets }: { chi
         const keep: OdooLogin = { url: c.session.url, db: c.session.db, login: c.session.login };
         setSaved(keep);
         setClient(c);
+        resetPaymentAccess();
         setStatus('signedIn');
         claimIfUnowned(AsyncStorage, keep);
         AsyncStorage.setItem(ODOO_STORAGE_KEY, JSON.stringify(keep)).catch(() => undefined);

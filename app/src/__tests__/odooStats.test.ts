@@ -26,3 +26,20 @@ describe('odooSnapshot', () => {
     expect(s.months).toHaveLength(6);
   });
 });
+
+describe('a user who cannot read payments', () => {
+  it('gets the numbers without collected money, and Odoo is asked once', async () => {
+    const { odooPaymentsFor, resetPaymentAccess } = require('../lib/odooPayments');
+    resetPaymentAccess();
+    let asked = 0;
+    const client = { session: {}, call: async (m: string) => { if (m === 'account.payment') { asked++; throw new Error("You are not allowed to access 'Payments' (account.payment) records."); } return []; } };
+    const t = await odooPaymentsFor(client, Date.now());
+    expect(t.count).toBe(0);
+    await odooPaymentsFor(client, Date.now());
+    expect(asked).toBe(1);
+    const { odooSnapshot } = require('../lib/odooStats');
+    await expect(odooSnapshot(client as never, Date.now())).resolves.toBeTruthy();
+    expect(asked).toBe(1);
+    resetPaymentAccess();
+  });
+});

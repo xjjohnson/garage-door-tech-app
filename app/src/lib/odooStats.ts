@@ -6,7 +6,7 @@
  */
 import { PAY_METHODS, PayMethod } from './invoices';
 import type { OdooClient } from './odoo';
-import { iso, methodOf } from './odooPayments';
+import { iso, methodOf, noteAccess, paymentsBlocked } from './odooPayments';
 import { lastDays, monthOf, Period, PeriodStats, Snapshot, thisWeek } from './stats';
 
 type Client = Pick<OdooClient, 'call' | 'session'>;
@@ -35,9 +35,18 @@ export async function odooSnapshot(c: Client, now: number, monthsBack = 6): Prom
   const sinceDay = iso(since);
   const sinceUtc = utc(since);
 
-  const payments = await rows(c, 'account.payment', [['payment_type', '=', 'inbound'], ['partner_type', '=', 'customer'], ['state', 'in', ['in_process', 'paid']], ['date', '>=', sinceDay]], ['amount', 'date', 'memo', 'journal_id', 'payment_method_line_id']).catch(() =>
-    rows(c, 'account.payment', [['payment_type', '=', 'inbound'], ['partner_type', '=', 'customer'], ['state', 'in', ['in_process', 'paid']], ['date', '>=', sinceDay]], ['amount', 'date', 'journal_id', 'payment_method_line_id']),
-  );
+  // A user without the Invoicing group can't read payments: collected money is left at nothing and Odoo isn't asked again.
+  const payFields = ['amount', 'date', 'memo', 'journal_id', 'payment_method_line_id'];
+  const payDomain = [['payment_type', '=', 'inbound'], ['partner_type', '=', 'customer'], ['state', 'in', ['in_process', 'paid']], ['date', '>=', sinceDay]];
+  const payments: Row[] = paymentsBlocked()
+    ? []
+    : await rows(c, 'account.payment', payDomain, payFields)
+        .catch(() => rows(c, 'account.payment', payDomain, payFields.filter((f) => f !== 'memo')))
+        .catch((e) => {
+          noteAccess(e);
+          if (paymentsBlocked()) return [] as Row[];
+          throw e;
+        });
   const invoices = await rows(c, 'account.move', [['move_type', '=', 'out_invoice'], ['state', '=', 'posted'], ['invoice_date', '>=', sinceDay]], ['amount_total', 'invoice_date']);
   const owing = await rows(c, 'account.move', [['move_type', '=', 'out_invoice'], ['state', '=', 'posted'], ['payment_state', 'in', ['not_paid', 'partial']]], ['amount_residual', 'invoice_date', 'name', 'partner_id'], 1000);
   const orders = await some(() => rows(c, 'fsm.order', [['create_date', '>=', sinceUtc]], ['create_date']));

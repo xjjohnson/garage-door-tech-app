@@ -23,6 +23,8 @@ export const EQUIPMENT_SYNC_KEY = 'johnsons.equipmentSync.v1';
 
 const EVERY_MS = 5 * 60_000;
 const AFTER_CHANGE_MS = 3000;
+/** After an invoice's equipment fails, it waits this long before trying again, and never holds up the others. */
+const RETRY_AFTER_MS = 60 * 60_000;
 
 interface Store {
   since: number;
@@ -39,6 +41,7 @@ export function OdooEquipmentSync() {
   const { settings } = useFollowUps();
   const [store, setStore] = useState<Store | null>(null);
   const running = useRef(false);
+  const failedAt = useRef<Record<string, number>>({});
   const latest = useRef({ jobs, invoices, settings, store });
   latest.current = { jobs, invoices, settings, store };
 
@@ -77,7 +80,8 @@ export function OdooEquipmentSync() {
       const todo = cur.invoices
         .filter((i) => !i.voidedAt && i.createdAt >= cur.store!.since)
         .map((inv) => ({ inv, items: soldEquipment(inv, cur.settings), job: cur.jobs.find((j) => j.id === inv.jobId) }))
-        .filter((x) => x.items.length && x.job?.odooJob?.model === 'fsm.order' && cur.store!.done[x.inv.id] !== equipmentKey(x.items));
+        .filter((x) => x.items.length && x.job?.odooJob?.model === 'fsm.order' && cur.store!.done[x.inv.id] !== equipmentKey(x.items))
+        .filter((x) => Date.now() - (failedAt.current[x.inv.id] ?? 0) >= RETRY_AFTER_MS);
       if (!todo.length) return;
       const ready = await equipmentReady(client);
       if (!ready) return;
@@ -90,8 +94,8 @@ export function OdooEquipmentSync() {
           log.info('odoo', `${n} door/opener record(s) on location ${loc} (invoice ${invoiceNo(inv)})`);
           done[inv.id] = equipmentKey(items);
         } catch (e) {
-          log.warn('odoo', `equipment for invoice ${invoiceNo(inv)}: ${message(e)}`);
-          break;
+          log.warn('odoo', `equipment for invoice ${invoiceNo(inv)}: ${message(e)} (will try again in an hour)`);
+          failedAt.current[inv.id] = Date.now();
         }
       }
       const next = { ...cur.store, done };
