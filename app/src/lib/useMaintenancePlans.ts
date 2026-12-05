@@ -2,7 +2,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { log } from './log';
 import { fetchPlans, MaintenancePlan, parseSavedPlans, PLANS_STORAGE_KEY } from './maintenancePlans';
-import { useAddon } from './addonStatus';
 import { useOdoo } from './useOdoo';
 
 /**
@@ -13,8 +12,6 @@ import { useOdoo } from './useOdoo';
 export function useMaintenancePlans(): MaintenancePlan[] {
   const { status, client } = useOdoo();
   const [plans, setPlans] = useState<MaintenancePlan[]>([]);
-  // Asked again when the add-on turns up (or goes), so the list switches without a restart.
-  const hasAddonPlans = useAddon().has('maintenance_plans');
 
   useEffect(() => {
     let alive = true;
@@ -40,7 +37,7 @@ export function useMaintenancePlans(): MaintenancePlan[] {
     return () => {
       alive = false;
     };
-  }, [status, client, hasAddonPlans]);
+  }, [status, client]);
 
   return plans;
 }

@@ -664,7 +664,7 @@ function Plans({ client, canEdit }: TabProps) {
         busy={busy}
         msg={msg}
         onSave={() => run(() => savePlan(client, full))}
-        onArchive={edit.id && edit.active ? () => run(() => archivePlan(client, edit.id!, edit.source)) : undefined}
+        onArchive={edit.id && edit.active ? () => run(() => archivePlan(client, edit.id!)) : undefined}
         onBack={() => { setEdit(null); setMsg(''); }}
         archiveLabel="Archive this plan"
       >
@@ -677,7 +677,7 @@ function Plans({ client, canEdit }: TabProps) {
         </View>
         <TextField label="Visits per year" value={String(edit.visitsPerYear || '')} onChange={(v) => set({ visitsPerYear: intOf(v) })} editable={canEdit} keyboard="numeric" testID="manage-plan-visits" />
         <TextField label="Make each visit this many days ahead" value={String(edit.daysAhead)} onChange={(v) => set({ daysAhead: intOf(v) })} editable={canEdit} keyboard="numeric" testID="manage-plan-ahead" hint="Odoo creates the job this long before it is due. 30 is the usual." />
-        {jobTypes.length && edit.source !== 'addon' ? (
+        {jobTypes.length ? (
           <View style={styles.field}>
             <Text style={styles.label}>Visit type</Text>
             <Text style={styles.note}>Any leaves the type open: Odoo makes the visits without picking one for you.</Text>
@@ -722,7 +722,7 @@ function Plans({ client, canEdit }: TabProps) {
       {err ? <Text style={styles.warn}>{err}</Text> : null}
       {rows === null && !err ? <Text style={styles.note}>Reading Odoo...</Text> : null}
       {rows?.map((p) => (
-        <Row key={`${p.source ?? 'old'}-${p.id}`} label={p.active ? p.name : `${p.name} (off)`} detail={planSummary(p)} testID={`manage-plan-${p.id}`} onPress={() => open(p)} />
+        <Row key={p.id} label={p.active ? p.name : `${p.name} (off)`} detail={planSummary(p)} testID={`manage-plan-${p.id}`} onPress={() => open(p)} />
       ))}
       {rows?.length === 0 ? (
         <View style={styles.stack}>

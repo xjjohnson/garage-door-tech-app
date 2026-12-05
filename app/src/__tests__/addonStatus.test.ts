@@ -16,7 +16,6 @@ describe('add-on status', () => {
     expect(calls).toEqual([['fs_crew.status', 'get_status', []]]);
     expect(addonInfo().state).toBe('ok');
     expect(addonHas('roles')).toBe(true);
-    expect(addonHas('maintenance_plans')).toBe(false);
   });
 
   it('treats "no such model" and any other server error as absent, without throwing', async () => {

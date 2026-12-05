@@ -5,10 +5,9 @@ import { warrantyList } from '../lib/odooOffice';
 import { createOdooJob } from '../lib/odooJobs';
 import { requestParts } from '../lib/odooPartsRequests';
 import { vehicleVals } from '../lib/odooVehicle';
-import { addonSaveValues, archivePlan, blankPlan, savePlan } from '../lib/maintenancePlans';
 
 type Call = [string, string, unknown[], Record<string, unknown>?];
-const ALL = ['status', 'maintenance_plans', 'request_ids', 'equipment_labor_end', 'save_plans'];
+const ALL = ['status', 'request_ids', 'equipment_labor_end'];
 
 beforeEach(() => setAddonForTests(null));
 
@@ -16,23 +15,6 @@ function rec(handler: (m: string, f: string, a: unknown[], kw?: Record<string, u
   const calls: Call[] = [];
   return { calls, session: { kind: 'oca', uid: 7, me: 3, fields: ['vehicle_id', 'description'] } as never, call: async (m: string, f: string, a: unknown[] = [], kw?: Record<string, unknown>) => { calls.push([m, f, a, kw]); return handler(m, f, a, kw); } };
 }
-
-describe('plans through fs_crew_save_plan', () => {
-  it('creates and edits with a request id, and archives with the same call', async () => {
-    setAddonForTests({ features: ALL });
-    const c = rec((_m, f) => (f === 'fs_crew_save_plan' ? { id: 12 } : []));
-    expect(await savePlan(c as never, { ...blankPlan(), name: 'New', priceCents: 5000 })).toBe(12);
-    const first = c.calls[0]!;
-    expect(first[1]).toBe('fs_crew_save_plan');
-    expect(first[2][0]).not.toHaveProperty('id');
-    expect(first[3]!.request_id).toMatch(/^plan-/);
-    await savePlan(c as never, { ...blankPlan(), name: 'Edit', id: 12, source: 'addon' });
-    expect((c.calls[1]![2][0] as { id: number }).id).toBe(12);
-    await archivePlan(c as never, 12, 'addon');
-    expect(c.calls[2]![2][0]).toEqual({ id: 12, active: false });
-    expect(addonSaveValues({ ...blankPlan(), name: ' X ' }).name).toBe('X');
-  });
-});
 
 describe('jobs and equipment made once', () => {
   const job = { jobId: 'job-abc', customer: 'A', address: '1 Main St', phone: '', what: 'Broken spring', notes: '' };
