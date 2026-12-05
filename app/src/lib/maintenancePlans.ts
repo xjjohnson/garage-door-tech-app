@@ -8,7 +8,6 @@
  * fixed marker, or, when this Odoo's agreements have no notes field, in a
  * small JSON file attached to the agreement. Kept free of React; the client is passed in.
  */
-import { addonHas, newRequestId } from './addonStatus';
 import { agreementCode } from './odooRecurring';
 import type { OdooClient } from './odoo';
 
@@ -50,8 +49,6 @@ export interface MaintenancePlan {
   /** Days before the end that the renewal notice shows. */
   noticeDays: number;
   active: boolean;
-  /** `addon`: this plan is a real record of the FS Crew add-on (its id is that record's id, not an agreement's). */
-  source?: 'addon';
 }
 
 export const DEFAULT_DAYS_AHEAD = 30;
@@ -195,7 +192,6 @@ async function agreementFields(c: Client): Promise<string[] | null> {
 
 /** Why plans can't be kept in this Odoo's agreements, in plain words; null when they can. */
 export async function plansProblem(c: Client): Promise<string | null> {
-  if (addonHas('maintenance_plans')) return null;
   const info = await agreementInfo(c);
   if (!info) return "Maintenance plans need the Agreement app in Odoo, and this Odoo doesn't have it (or this user can't see it).";
   if (!info.have.includes('name')) return "Maintenance plans need the Agreement app in Odoo, and it doesn't look installed.";
@@ -311,135 +307,18 @@ async function archiveAgreementPlan(c: Client, id: number): Promise<void> {
   await c.call('agreement', 'write', [[id], { active: false }]);
 }
 
-/* ------------------------------------------------------- FS Crew add-on plans */
-
-const ADDON_PLAN = 'fs_crew.maintenance.plan';
-
-/** A plan as the add-on's fs_crew_plans gives it (the app's own names), or undefined when it isn't one. */
-export function toAddonPlan(r: unknown): MaintenancePlan | undefined {
-  if (!r || typeof r !== 'object') return undefined;
-  const d = r as Record<string, unknown>;
-  const name = typeof d.name === 'string' ? d.name.trim() : '';
-  if (!name || typeof d.id !== 'number') return undefined;
-  const num = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isFinite(v) ? v : dflt);
-  const audience: PlanAudience = d.audience === 'homes' || d.audience === 'commercial' ? d.audience : 'all';
-  return {
-    ...blankPlan(),
-    id: d.id,
-    name,
-    description: typeof d.description === 'string' ? d.description : '',
-    everyMonths: num(d.everyMonths, 12),
-    visitsPerYear: num(d.visitsPerYear, 1),
-    daysAhead: num(d.daysAhead, DEFAULT_DAYS_AHEAD),
-    termMonths: num(d.termMonths, 12),
-    renews: d.renews === true,
-    noticeDays: num(d.noticeDays, DEFAULT_NOTICE_DAYS),
-    priceCents: num(d.priceCents, 0),
-    perks: Array.isArray(d.perks) ? d.perks.filter((x): x is string => typeof x === 'string') : [],
-    audience,
-    types: Array.isArray(d.types) ? d.types.filter((x): x is string => typeof x === 'string') : [],
-    sort: num(d.sort, 0),
-    active: d.active !== false,
-    source: 'addon',
-  };
-}
-
-/**
- * The add-on's plans first, then the older ones (agreement notes or file) that the add-on doesn't have by name,
- * so a plan never shows twice and an older one never vanishes.
- */
-export function mergePlans(addon: MaintenancePlan[], older: MaintenancePlan[]): MaintenancePlan[] {
-  const names = new Set(addon.map((p) => p.name.trim().toLowerCase()));
-  return sortPlans([...addon, ...older.filter((p) => !names.has(p.name.trim().toLowerCase()))]);
-}
-
-async function fetchAddonPlans(c: Client, opts: { includeArchived?: boolean }): Promise<MaintenancePlan[] | null> {
-  try {
-    const rows = (await c.call(ADDON_PLAN, 'fs_crew_plans', [], opts.includeArchived ? { context: { active_test: false } } : {})) as unknown[];
-    return Array.isArray(rows) ? rows.flatMap((r) => toAddonPlan(r) ?? []) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The plans in Odoo: with the add-on, its real plan records merged with the older ones; otherwise the agreements, as before. */
+/** The plans in Odoo: the agreements kept as plan templates. */
 export async function fetchPlans(c: Client, opts: { includeArchived?: boolean } = {}): Promise<MaintenancePlan[]> {
-  if (!addonHas('maintenance_plans')) return fetchAgreementPlans(c, opts);
-  const real = await fetchAddonPlans(c, opts);
-  if (!real) return fetchAgreementPlans(c, opts);
-  const older = await fetchAgreementPlans(c, opts).catch(() => []);
-  return mergePlans(real, older);
+  return fetchAgreementPlans(c, opts);
 }
 
-/** The values fs_crew_save_plan takes: the app's own names, `id` only when editing a real record. */
-export function addonSaveValues(p: MaintenancePlan): Record<string, unknown> {
-  return {
-    ...(p.source === 'addon' && p.id ? { id: p.id } : {}),
-    name: p.name.trim(), description: p.description, everyMonths: p.everyMonths, visitsPerYear: p.visitsPerYear, daysAhead: p.daysAhead,
-    termMonths: p.termMonths, renews: p.renews, noticeDays: p.noticeDays, priceCents: p.priceCents, perks: p.perks, audience: p.audience,
-    types: p.types, sort: p.sort, active: p.active,
-  };
-}
-
-/** The fields to write on an add-on plan record (the older way, with ordinary saves). */
-export async function addonPlanValues(c: Client, p: MaintenancePlan): Promise<Record<string, unknown>> {
-  let types: number[] = [];
-  if (p.types.length) {
-    try {
-      types = (await c.call('res.partner.category', 'search', [[['name', 'in', p.types]]])) as number[];
-    } catch {
-      types = [];
-    }
-  }
-  return {
-    name: p.name.trim(),
-    description: p.description,
-    every_months: p.everyMonths,
-    visits_per_year: p.visitsPerYear,
-    days_ahead: p.daysAhead,
-    term_months: p.termMonths,
-    renews: p.renews,
-    notice_days: p.noticeDays,
-    price: p.priceCents / 100,
-    perks: p.perks.join('\n'),
-    audience: p.audience,
-    customer_type_ids: [[6, 0, types]],
-    sequence: p.sort || 10,
-    active: p.active,
-  };
-}
-
-/**
- * Creates or updates a plan; returns its id. With the add-on, a plan is a real plan record, except one that
- * names a Visit type: the add-on has no place for that yet, so it stays an agreement, as before.
- */
-export async function savePlan(c: Client, p: MaintenancePlan, now = Date.now()): Promise<number> {
-  if (!addonHas('maintenance_plans') || (p.source !== 'addon' && p.jobTypeId)) return saveAgreementPlan(c, p, now);
-  const name = p.name.trim();
-  if (!name) throw new Error('Give the plan a name.');
-  if (p.everyMonths < 1) throw new Error('Set how many months between visits.');
-  if (p.visitsPerYear < 1) throw new Error('Set at least one visit a year.');
-  if (addonHas('save_plans')) {
-    // The add-on's own save call (an Owner may use it; a repeat with the same request id changes nothing).
-    const row = (await c.call(ADDON_PLAN, 'fs_crew_save_plan', [addonSaveValues(p)], { request_id: newRequestId('plan') })) as { id?: unknown };
-    if (typeof row?.id !== 'number') throw new Error('Odoo did not say which plan it saved.');
-    return row.id;
-  }
-  const vals = await addonPlanValues(c, p);
-  if (p.source === 'addon' && p.id) {
-    await c.call(ADDON_PLAN, 'write', [[p.id], vals]);
-    return p.id;
-  }
-  return (await c.call(ADDON_PLAN, 'create', [vals])) as number;
+/** Creates or updates a plan; returns its id. */
+export function savePlan(c: Client, p: MaintenancePlan, now = Date.now()): Promise<number> {
+  return saveAgreementPlan(c, p, now);
 }
 
 /** Hides a plan so customers already on it keep theirs. */
-export async function archivePlan(c: Client, id: number, source?: 'addon'): Promise<void> {
-  if (source === 'addon') {
-    if (addonHas('save_plans')) await c.call(ADDON_PLAN, 'fs_crew_save_plan', [{ id, active: false }], { request_id: newRequestId('plan') });
-    else await c.call(ADDON_PLAN, 'write', [[id], { active: false }]);
-    return;
-  }
+export function archivePlan(c: Client, id: number): Promise<void> {
   return archiveAgreementPlan(c, id);
 }
 

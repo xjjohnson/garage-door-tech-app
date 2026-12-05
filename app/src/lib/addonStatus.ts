@@ -27,10 +27,7 @@ export type AddonFeature =
   | 'access'
   | 'push'
   // Add-on 1.2.0. Informational only: the phone finds the labor end field with fields_get, so older add-ons and plain Odoo work the same.
-  | 'equipment_labor_end'
-  // Not in the add-on right now; the phone keeps its use of them in case the add-on brings them back (issue 43 on fs-crew-odoo).
-  | 'maintenance_plans'
-  | 'save_plans';
+  | 'equipment_labor_end';
 
 /** `absent`: not installed (or can't be reached). `old`: installed but older than this app wants. `newer`: the add-on needs a newer phone app. */
 export type AddonState = 'absent' | 'ok' | 'old' | 'newer';
