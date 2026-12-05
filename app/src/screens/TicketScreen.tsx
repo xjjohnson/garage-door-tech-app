@@ -142,7 +142,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
   // An accepted plan is made in Odoo: when the customer signs the estimate, or the invoice is made from it.
   // Each estimate is checked, so a plan on one that was signed and switched away from still gets made.
   const acceptedPlans = client ? [ticket, ...others].filter((t) => !t.declinedAt && t.plan && !planDone(t) && !t.plan.setUpError && (signedNow(t) || (!!invoice && t === ticket))) : [];
-  const planKeyNow = acceptedPlans.map((t) => `${t.id ?? ''}:${t.plan!.id}:${t.plan!.setUp?.repeatId ?? ''}`).join('#');
+  const planKeyNow = acceptedPlans.map((t) => `${t.id ?? ''}:${t.plan!.id}:${t.plan!.setUp?.repeatId ?? ''}:${invoice ? 'i' : ''}`).join('#');
   useEffect(() => {
     if (!client || acceptedPlans.length === 0) return;
     let live = true;
@@ -153,7 +153,9 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
         const mark = (x: Ticket, patch: Partial<NonNullable<Ticket['plan']>>) => (x.id === estId && x.plan && x.plan.id === plan.id ? { ...x, plan: { ...x.plan, ...patch } } : x);
         try {
           const pid = await partner(client, job.customerId, { name: job.customer, phone: job.phone, address: job.address });
-          const made = await setUpPlan(client, pid, { customer: job.customer, address: t.shipTo?.address || job.address }, plan, now(), { orderId: t.order?.id, prior: plan.setUp });
+          const made = await setUpPlan(client, pid, { customer: job.customer, address: t.shipTo?.address || job.address }, plan, now(), { orderId: t.order?.id, prior: plan.setUp, invoiced: !!invoice });
+          // Sold as an Odoo product, not confirmed yet: nothing was made. This runs again once the invoice is made.
+          if (made.waiting) continue;
           if (live) setEstimates(job.id, (set) => ({ ticket: mark(set.ticket, { setUp: { ...made, at: now() }, setUpError: undefined }), others: set.others.map((o) => mark(o, { setUp: { ...made, at: now() }, setUpError: undefined })) }));
         } catch (e) {
           log.warn('ticket', `${job.id}: couldn't set up plan ${plan.name}: ${message(e)}`);
@@ -178,7 +180,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
     setError(null);
     try {
       const pid = await partner(client, job.customerId, { name: job.customer, phone: job.phone, address: job.address });
-      const r = await syncTicket(client, pid, ticket, ticketRef(ticket), now(), `${job.id}:${ticket.id ?? ''}`, autoHeadings);
+      const r = await syncTicket(client, pid, ticket, ticketRef(ticket), now(), `${job.id}:${ticket.id ?? ''}`, autoHeadings, { customer: job.customer, address: ticket.shipTo?.address || job.address });
       if (n === run.current) setTicket(job.id, (t) => (t.id === estId || (!estId && !t.order) ? { ...t, order: r.order, totals: r.totals, depositsSaved: r.depositsSaved, planSaved: r.planSaved } : t));
       return { ...ticket, order: r.order, totals: r.totals, depositsSaved: r.depositsSaved, planSaved: r.planSaved };
     } catch (e) {
@@ -227,7 +229,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
       for (const t of staleOthers) {
         try {
           const pid = await partner(client, job.customerId, { name: job.customer, phone: job.phone, address: job.address });
-          const r = await syncTicket(client, pid, t, ticketRef(t), now(), `${job.id}:${t.id ?? ''}`, autoHeadings);
+          const r = await syncTicket(client, pid, t, ticketRef(t), now(), `${job.id}:${t.id ?? ''}`, autoHeadings, { customer: job.customer, address: t.shipTo?.address || job.address });
           if (live) setEstimates(job.id, (s) => ({ ...s, others: s.others.map((o) => (o.id === t.id && linesKey(o.lines, o.discount, o.terms) === linesKey(t.lines, t.discount, t.terms) ? { ...o, order: r.order, totals: r.totals, depositsSaved: r.depositsSaved, planSaved: r.planSaved } : o)) }));
         } catch (e) {
           log.warn('ticket', `${job.id}: couldn't save estimate ${t.title ?? t.id}: ${message(e)}`);

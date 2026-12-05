@@ -24,6 +24,9 @@ import { useOdoo } from '../lib/useOdoo';
 import { useJobsSince } from '../lib/useJobsSince';
 import { usePending } from '../lib/usePending';
 import { useVisits } from '../lib/useVisits';
+import { useSchedule } from '../lib/useSchedule';
+import { hasDayRoutes, moved, resequence, writeSequences } from '../lib/odooRoutes';
+import { visitOrder } from '../lib/odooVisits';
 import { useGeocode } from '../lib/useGeocode';
 import { useWorkLog } from '../lib/useWorkLog';
 import { formatMoney } from '../lib/prices';
@@ -60,6 +63,9 @@ export function TodayScreen({ now = Date.now }: { now?: () => number }) {
   const tech = useTech();
   const startJob = useStartJob();
   const t = now();
+  const { client } = useOdoo();
+  const schedule = useSchedule();
+  const [moveError, setMoveError] = useState('');
 
   const today = useMemo(() => onDay(appointments, t).filter((a) => a.status !== 'cancelled'), [appointments, t]);
   const next = today.find((a) => a.status === 'booked' && !visitDone(a, jobs) && a.start + a.minutes * 60000 > t);
@@ -98,6 +104,26 @@ export function TodayScreen({ now = Date.now }: { now?: () => number }) {
     if (job?.steps?.arrivedAt) return { label: 'Working', tone: 'on' };
     if (job?.steps?.onMyWayAt) return { label: 'On the way', tone: 'on' };
     return { label: 'Scheduled', tone: 'plain' };
+  };
+
+  // Putting the day in order: only with Odoo's day routes, and only for jobs that are Odoo orders.
+  const stopId = (a: Appointment) => (client ? visitOrder(client, a)?.id : undefined);
+  const canOrder = !!client && hasDayRoutes(client);
+  const movable = today.filter((a) => a.status === 'booked' && !visitDone(a, jobs) && stopId(a) !== undefined);
+  const move = async (a: Appointment, by: -1 | 1) => {
+    if (!client) return;
+    const ids = movable.map((x) => stopId(x)!);
+    const next = moved(ids, stopId(a)!, by);
+    if (!next) return;
+    const seqs = resequence(next, new Map(movable.map((x) => [stopId(x)!, x.odooSeq])));
+    setMoveError('');
+    try {
+      await writeSequences(client, seqs);
+      const at = Date.now();
+      schedule.replace([], movable.filter((x) => seqs.has(stopId(x)!)).map((x) => ({ ...x, odooSeq: seqs.get(stopId(x)!), updatedAt: at, syncedAt: at })));
+    } catch (e) {
+      setMoveError(`Odoo did not take the new order. ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   const home = layouts.home;
@@ -142,6 +168,8 @@ export function TodayScreen({ now = Date.now }: { now?: () => number }) {
         </Text>
       ) : null}
 
+      {moveError ? <Text style={styles.weatherDay} testID="today-move-error">{moveError}</Text> : null}
+
       {today.map((a) => {
         const st = statusOf(a);
         const w = weatherOf(a);
@@ -150,7 +178,7 @@ export function TodayScreen({ now = Date.now }: { now?: () => number }) {
           <VisitCard
             key={a.id}
             variant={rows}
-            top={windowLabel(a).toUpperCase()}
+            top={[windowLabel(a), a.routeName].filter(Boolean).join(' · ').toUpperCase()}
             chip={st.label}
             tone={st.tone}
             name={a.name}
@@ -165,6 +193,12 @@ export function TodayScreen({ now = Date.now }: { now?: () => number }) {
             testID={isNext ? 'today-next' : `today-visit-${a.id}`}
           >
             {isNext || st.tone === 'on' ? <StepChips done={stepsDone(a)} testID={`today-steps-${a.id}`} /> : null}
+            {canOrder && movable.length > 1 && movable.includes(a) ? (
+              <View style={styles.moveRow}>
+                <Action label="Move up" onPress={() => move(a, -1)} disabled={movable[0] === a} testID={`today-up-${a.id}`} />
+                <Action label="Move down" onPress={() => move(a, 1)} disabled={movable[movable.length - 1] === a} testID={`today-down-${a.id}`} />
+              </View>
+            ) : null}
           </VisitCard>
         );
       })}
@@ -405,6 +439,7 @@ const useStyles = makeStyles(() => ({
   sectionHead: { fontSize: fs(13), fontWeight: '800', letterSpacing: 0.6, color: colors.muted },
   count: { fontSize: fs(16), fontWeight: '700', color: colors.muted },
   weatherDay: { fontSize: fs(16), fontWeight: '800', color: colors.stop },
+  moveRow: { flexDirection: 'row', gap: sp(8) },
   pressed: { backgroundColor: colors.info },
   sync: { fontSize: fs(15), fontWeight: '800', color: colors.muted },
   syncPill: { minHeight: sz(44), justifyContent: 'center', paddingHorizontal: sp(12), borderRadius: rad(14), backgroundColor: colors.card },

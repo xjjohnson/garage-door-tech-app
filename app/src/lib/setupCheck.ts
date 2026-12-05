@@ -7,6 +7,8 @@ import { addonInfo, addonLine } from './addonStatus';
 import type { OdooSession } from './odoo';
 import { recurringSupport } from './odooRecurring';
 import { warrantyFieldsIn } from './odooEquipment';
+import { closeRules } from './odooCloseRules';
+import { saleRecurringOn } from './odooPlanSales';
 
 /** `info`: optional and not there; it is not counted as something to look at. */
 export type CheckState = 'ok' | 'missing' | 'warn' | 'info';
@@ -136,6 +138,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
         ? { id: 'agreements', label: 'Service agreements', state: 'ok', detail: 'Agreements found.' }
         : { id: 'agreements', label: 'Service agreements', state: 'warn', detail: 'Agreement app not found.', fix: 'In Odoo, Apps > install Agreement (agreement) for service agreements.' },
     );
+    out.push(...(await ocaExtras(c)));
   }
 
   const [survey, attendance, equipmentFields] = await Promise.all([
@@ -255,6 +258,41 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
       : mail > 0
         ? { id: 'email', label: 'Outgoing email', state: 'ok', detail: `${plural(mail, 'mail server')}.` }
         : { id: 'email', label: 'Outgoing email', state: 'warn', detail: 'No mail server set.', fix: "Odoo Online sends email for you. Self-hosted: Settings > Technical > Outgoing Mail Servers." },
+  );
+  return out;
+}
+
+/**
+ * The three optional OCA apps the phone uses when they are there (Stage Validation, Sale Recurring, Route).
+ * Each shows as `info` when missing, since the phone works without them as it always did.
+ */
+async function ocaExtras(c: CheckClient): Promise<CheckResult[]> {
+  const out: CheckResult[] = [];
+  const rules = await closeRules(c as never);
+  out.push(
+    rules === null
+      ? { id: 'closerules', label: 'Required fields to close a job', state: 'info', detail: 'Optional. Field Service Stage Validation (fieldservice_stage_validation) not found, so Close job has no required fields.', fix: 'In Odoo, install it, then Field Service > Configuration > Stages > the Completed stage > Fields to Validate.' }
+      : rules.fields.length === 0
+        ? { id: 'closerules', label: 'Required fields to close a job', state: 'info', detail: 'Stage Validation is installed, but the Completed stage requires nothing yet.', fix: 'Field Service > Configuration > Stages > the Completed stage > Fields to Validate. Pick only fields the phone fills (worker, location, actual start and end).' }
+        : { id: 'closerules', label: 'Required fields to close a job', state: 'ok', detail: `Odoo requires: ${rules.fields.map((f) => f.label).join(', ')}.` },
+  );
+  const sells = await saleRecurringOn(c as never);
+  if (!sells) {
+    out.push({ id: 'planproducts', label: 'Plans sold as Odoo products', state: 'info', detail: 'Optional. Field Service Sale Recurring (fieldservice_sale_recurring) not found, so the phone makes the repeating visit itself.', fix: 'In Odoo, install Field Service Sales (fieldservice_sale); it brings Sale Recurring with it.' });
+  } else {
+    const [plans, perJob] = await Promise.all([count(c, 'product.template', [['field_service_tracking', '=', 'recurring']]), count(c, 'product.template', [['field_service_tracking', 'in', ['sale', 'line']]])]);
+    out.push(
+      plans
+        ? { id: 'planproducts', label: 'Plans sold as Odoo products', state: 'ok', detail: `${plural(plans, 'product')} that create a repeating order. A plan uses one when its recurring template has the plan's name.` }
+        : { id: 'planproducts', label: 'Plans sold as Odoo products', state: 'info', detail: 'Sale Recurring is installed, but no product creates a repeating order yet, so plans work as before.', fix: 'Sales > Products > a service product with the plan price, Create a recurring order, and a Recurring template named exactly like the plan.' },
+    );
+    if (perJob) out.push({ id: 'salejobs', label: 'Products that create jobs when sold', state: 'warn', detail: `${plural(perJob, 'product')} create a Field Service job when a quotation is confirmed.`, fix: 'Fine if you meant it. A ticket confirmed from the phone will then also create those jobs. Otherwise set them to Do not create.' });
+  }
+  const routes = await hasModel(c, 'fsm.route.dayroute');
+  out.push(
+    routes
+      ? { id: 'routes', label: 'Day routes', state: 'ok', detail: 'Field Service Route found. Today follows the order set in Odoo.' }
+      : { id: 'routes', label: 'Day routes', state: 'info', detail: 'Optional. Field Service Route (fieldservice_route) not found, so Today is in time order.', fix: 'In Odoo, Apps > install Field Service Route.' },
   );
   return out;
 }
