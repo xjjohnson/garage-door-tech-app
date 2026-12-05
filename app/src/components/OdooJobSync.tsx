@@ -101,12 +101,15 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
         if (!v) continue;
         const unsent = v.id !== visitId(ref) || v.updatedAt > (v.syncedAt ?? 0);
         if (!unsent) continue;
+        // Odoo may refuse a time (a route that doesn't run that day, a full route): wait before asking again.
+        if (now() - (failed.current.get(`visit:${v.id}`) ?? 0) <= RETRY_MS) continue;
         try {
           await writeVisit(client, ref, v);
           const t = now();
           if (v.id !== visitId(ref)) fresh.schedule.replace([v.id], [{ ...v, id: visitId(ref), updatedAt: t, syncedAt: t }]);
           else fresh.schedule.markSynced(v.id, v.updatedAt);
         } catch (e) {
+          failed.current.set(`visit:${v.id}`, now());
           log.warn('odoo', `visit for job ${job.id} not sent: ${message(e)}`);
         }
       }
@@ -114,7 +117,7 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
       // 2b. Notes, steps (On my way, Arrived, Work done) and Close job changed on the phone.
       for (const job of latest.current.jobsApi.jobs.filter((j) => jobChanged(j) && !madeNow.includes(j.odooJob!.id) && now() - (failed.current.get(`edit:${j.id}`) ?? 0) > RETRY_MS).slice(0, BATCH)) {
         try {
-          latest.current.jobsApi.setOdooSent(job.id, await pushJobChanges(client, job));
+          latest.current.jobsApi.setOdooSent(job.id, await pushJobChanges(client, job, (sent) => latest.current.jobsApi.setOdooSent(job.id, sent)));
         } catch (e) {
           failed.current.set(`edit:${job.id}`, now());
           log.warn('odoo', `changes to job ${job.id} not sent: ${message(e)}`);

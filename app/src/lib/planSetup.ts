@@ -9,6 +9,7 @@
 import type { OdooClient } from './odoo';
 import type { TicketPlan } from './ticket';
 import { createAgreement, createRepeat, fetchAgreements, planTemplate, recurringSupport } from './odooRecurring';
+import { finishRepeat, repeatOfOrder, saleRecurringOn } from './odooPlanSales';
 
 type Client = Pick<OdooClient, 'call' | 'session'>;
 
@@ -16,6 +17,8 @@ type Client = Pick<OdooClient, 'call' | 'session'>;
 export interface PlanProgress {
   repeatId?: number;
   agreementId?: number;
+  /** The plan is sold as an Odoo product and Odoo makes its repeat when the quotation is confirmed: nothing was made yet, try again after. */
+  waiting?: true;
 }
 
 export class PlanSetupError extends Error {
@@ -80,12 +83,21 @@ const planNotesText = (p: TicketPlan) => [`Maintenance plan: ${p.name}.`, p.desc
  * Makes the plan for the customer. `order` is the accepted quotation: a note
  * is posted on it. Pass `prior` from an earlier failed try to carry on from it.
  */
-export async function setUpPlan(c: Client, partnerId: number, who: { customer: string; address: string }, plan: TicketPlan, now: number, opts: { orderId?: number; prior?: PlanProgress } = {}): Promise<PlanProgress> {
+export async function setUpPlan(c: Client, partnerId: number, who: { customer: string; address: string }, plan: TicketPlan, now: number, opts: { orderId?: number; prior?: PlanProgress; /** The invoice is made: a quotation still not confirmed won't be, so the phone makes the repeat itself. */ invoiced?: boolean } = {}): Promise<PlanProgress> {
   const done: PlanProgress = { ...opts.prior };
   try {
     const support = await recurringSupport(c);
     if (!support.repeats && !support.agreements) throw new Error('Odoo needs the Field Service Recurring or Agreement app to set up a plan.');
     const end = planEnd(plan, now);
+    // Sold as an Odoo product: Odoo makes the repeat when the quotation is confirmed, so the phone makes none (that would be two).
+    if (support.repeats && !done.repeatId && opts.orderId && (await saleRecurringOn(c))) {
+      const sold = await repeatOfOrder(c, opts.orderId, plan.name);
+      if (sold.kind === 'waiting' && !opts.invoiced) return { ...done, waiting: true };
+      if (sold.kind === 'made') {
+        await finishRepeat(c, sold.id, { now, everyMonths: plan.everyMonths, end, jobTypeId: plan.jobTypeId });
+        done.repeatId = sold.id;
+      }
+    }
     if (support.repeats && !done.repeatId) {
       const every = await planFrequencySet(c, plan);
       const planTemplateId = await planTemplate(c, plan, every);

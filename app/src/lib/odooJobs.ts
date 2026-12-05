@@ -12,6 +12,8 @@ import type { OdooPartner } from './customerSync';
 import type { CustomerFields } from './customers';
 import { phoneKey } from './customers';
 import type { Job, JobSteps, OdooSent } from './jobs';
+import { closeRefusal, closeRules } from './odooCloseRules';
+import { routeNames } from './odooRoutes';
 import type { OdooClient, OdooTask } from './odoo';
 import { odooTime, toOdooTime, windowOf } from './odoo';
 import type { Appointment } from './schedule';
@@ -70,6 +72,10 @@ export interface OdooJobState {
   /** The worker (OCA) or user (tasks) it's given to; 0 when nobody. */
   personId: number;
   done: boolean;
+  /** Where Odoo puts the job in the worker's day (Sequence); unset when this Odoo can't say. */
+  seq?: number;
+  /** The named route of the job's day route (Field Service Route), when it has one. */
+  route?: string;
   /** Deleted in Odoo: the phone's copy of the job goes too. */
   deleted?: true;
 }
@@ -249,6 +255,8 @@ export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJo
 export async function pushJobChanges(
   c: Client & { markDone?: (id: number) => Promise<void> },
   job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'>,
+  /** Called with what Odoo knows after each part goes through, so a later failure doesn't send the earlier parts again. */
+  progress?: (sent: OdooSent) => void,
 ): Promise<OdooSent> {
   const ref = job.odooJob!;
   // Nothing recorded (sent before this release, or opened from Odoo): what the phone
@@ -263,6 +271,7 @@ export async function pushJobChanges(
       await c.call(ref.model, 'write', [[ref.id], { description }]);
     }
     next.notes = job.notes;
+    progress?.({ ...next, steps: { ...next.steps } });
   }
   for (const k of Object.keys(STEP_NOTE) as (keyof JobSteps)[]) {
     const at = steps[k];
@@ -278,17 +287,35 @@ export async function pushJobChanges(
       await note(c, ref, `${STEP_NOTE[k]} undone (from the app)`);
       delete next.steps[k];
     }
+    progress?.({ ...next, steps: { ...next.steps } });
   }
   const done = job.status === 'done';
   if (done !== sent.done) {
+    progress?.({ ...next, steps: { ...next.steps } });
     if (done && c.markDone) {
       const [state] = await readJobStates(c, ref.model, [ref.id]);
-      if (state && !state.done && !state.deleted) await c.markDone(ref.id);
+      if (state && !state.done && !state.deleted) {
+        try {
+          await c.markDone(ref.id);
+        } catch (e) {
+          // Odoo said no (a required field is empty, or the order can't be completed). Keep what did go through, show why.
+          const why = e instanceof Error ? e.message : String(e);
+          const labels = await requiredLabels(c);
+          progress?.({ ...next, steps: { ...next.steps }, closeNeeds: closeRefusal(why, labels) });
+          throw e;
+        }
+      }
     }
     if (!done) await note(c, ref, 'Job reopened on the phone (from the app)');
     next.done = done;
   }
   return next;
+}
+
+/** Field name to label for the fields Odoo requires to close a job; none when this Odoo has no such list. */
+async function requiredLabels(c: Client): Promise<Record<string, string>> {
+  const rules = await closeRules(c);
+  return Object.fromEntries((rules?.fields ?? []).map((f) => [f.name, f.label]));
 }
 
 /** The job as it is now, taken as what Odoo already has. */
@@ -308,14 +335,17 @@ export async function readJobStates(c: Client, model: OdooJobRef['model'], ids: 
   if (ids.length === 0) return [];
   const s = c.session;
   if (model === 'fsm.order') {
-    const fields = ['person_id', ...['scheduled_date_start', 'scheduled_duration', 'stage_id', 'request_early', 'request_late'].filter((f) => has(c, f))];
+    const fields = ['person_id', ...['scheduled_date_start', 'scheduled_duration', 'stage_id', 'request_early', 'request_late', 'sequence', 'dayroute_id'].filter((f) => has(c, f))];
     const { rows, deleted } = await readExisting(c, 'fsm.order', ids, fields);
+    const names = await routeNames(c, rows.flatMap((r) => (Array.isArray(r.dayroute_id) ? [r.dayroute_id[0] as number] : [])));
     const closed = s.closedStage ? await closedStages(c) : new Set<number>();
     return [...gone(deleted), ...rows.map((r) => ({
       id: r.id as number,
       ...(odooTime(r.scheduled_date_start) !== undefined ? { start: odooTime(r.scheduled_date_start) } : {}),
       ...(typeof r.scheduled_duration === 'number' && r.scheduled_duration > 0 ? { minutes: Math.round(r.scheduled_duration * 60) } : {}),
       ...(windowOf(r) !== undefined ? { windowMinutes: windowOf(r) } : {}),
+      ...(typeof r.sequence === 'number' ? { seq: r.sequence } : {}),
+      ...(Array.isArray(r.dayroute_id) && names.has(r.dayroute_id[0] as number) ? { route: names.get(r.dayroute_id[0] as number) } : {}),
       personId: Array.isArray(r.person_id) ? (r.person_id[0] as number) : 0,
       done: Array.isArray(r.stage_id) && closed.has(r.stage_id[0] as number),
     }))];
@@ -359,8 +389,12 @@ export function applyState(visit: Appointment | undefined, state: OdooJobState, 
     ...(state.minutes ? { minutes: state.minutes } : {}),
     ...(state.windowMinutes !== undefined ? { windowMinutes: state.windowMinutes || undefined } : {}),
     ...(state.done && visit.status === 'booked' ? { status: 'done' as const } : {}),
+    ...(state.seq !== undefined ? { odooSeq: state.seq } : {}),
+    // The route name follows Odoo: a job taken off its route loses the label.
+    ...(state.seq !== undefined || state.route !== undefined ? { routeName: state.route } : {}),
   };
-  if (next.start === visit.start && next.minutes === visit.minutes && next.status === visit.status && (next.windowMinutes ?? 0) === (visit.windowMinutes ?? 0)) return null;
+  if (next.routeName === undefined) delete next.routeName;
+  if (next.start === visit.start && next.minutes === visit.minutes && next.status === visit.status && (next.windowMinutes ?? 0) === (visit.windowMinutes ?? 0) && next.odooSeq === visit.odooSeq && next.routeName === visit.routeName) return null;
   return { keep: { ...next, updatedAt: now, syncedAt: now } };
 }
 

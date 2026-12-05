@@ -38,6 +38,25 @@ export interface Appointment {
   odooName?: string;
   /** The Odoo worker (Field Service person) this visit goes to, when dispatch picked one. Unset means the person booking it. */
   techId?: number;
+  /** The job's place in the worker's day in Odoo (its Sequence). Odoo's default is 10 for every job; the office or the phone changes it to put stops in order. */
+  odooSeq?: number;
+  /** The named route (Field Service Route) the job's day route belongs to, when Odoo has that app and the house has a route. */
+  routeName?: string;
+}
+
+/** What Odoo gives every job as its place in the day until somebody puts the stops in order. */
+export const DEFAULT_SEQUENCE = 10;
+
+/**
+ * A day's visits in the order they are driven. Start time, unless somebody put
+ * the day in order in Odoo (any job whose Sequence isn't the default): then
+ * that order, with start time breaking ties. A phone without Odoo's
+ * sequences, or a day nobody ordered, sorts exactly as before.
+ */
+export function inDayOrder(list: Appointment[]): Appointment[] {
+  const custom = list.some((a) => a.odooSeq !== undefined && a.odooSeq !== DEFAULT_SEQUENCE);
+  const copy = [...list];
+  return custom ? copy.sort((a, b) => (a.odooSeq ?? DEFAULT_SEQUENCE) - (b.odooSeq ?? DEFAULT_SEQUENCE) || a.start - b.start) : copy.sort((a, b) => a.start - b.start);
 }
 
 export function startOfDay(ms: number): number {
@@ -92,7 +111,7 @@ export function dayLabel(day: number, now: number): string {
 export function onDay(list: Appointment[], day: number): Appointment[] {
   const from = startOfDay(day);
   const to = addDays(from, 1);
-  return list.filter((a) => a.start >= from && a.start < to).sort((a, b) => a.start - b.start);
+  return inDayOrder(list.filter((a) => a.start >= from && a.start < to));
 }
 
 /**
@@ -214,6 +233,8 @@ export function parseSchedule(raw: string | null | unknown[]): Appointment[] {
         updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : createdAt,
         ...(typeof a.windowMinutes === 'number' && a.windowMinutes > 0 ? { windowMinutes: Math.round(a.windowMinutes) } : {}),
         ...(typeof a.techId === 'number' && a.techId > 0 ? { techId: a.techId } : {}),
+        ...(typeof a.odooSeq === 'number' ? { odooSeq: a.odooSeq } : {}),
+        ...(typeof a.routeName === 'string' && a.routeName ? { routeName: a.routeName } : {}),
         ...(typeof a.syncedAt === 'number' ? { syncedAt: a.syncedAt } : {}),
         ...(typeof a.odooName === 'string' && a.odooName ? { odooName: a.odooName } : {}),
       },

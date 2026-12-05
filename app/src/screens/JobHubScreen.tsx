@@ -10,6 +10,7 @@ import { Pressable } from 'react-native';
 import { SectionTitle } from '../components/controls';
 import { CustomerBadgeLine, EquipmentChips, HouseCard } from '../components/HouseHistory';
 import { JobParts } from '../components/JobParts';
+import { CloseNeeds } from '../components/CloseNeeds';
 import { OdooNotes } from '../components/OdooNotes';
 import { jobAddress, useJobCustomer } from './JobAddressScreen';
 import { checkCounts } from '../lib/inspection';
@@ -245,6 +246,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
           testID="job-open-invoice"
         />
       ) : null}
+      <CloseNeeds job={job} />
       <View style={styles.row}>
         {job.steps?.workDoneAt ? <Action label="Undo work done" grow onPress={() => {
           setStep(job.id, 'workDoneAt', undefined);

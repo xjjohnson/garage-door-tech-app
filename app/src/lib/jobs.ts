@@ -70,12 +70,14 @@ export interface OdooSent {
   notes: string;
   steps: JobSteps;
   done: boolean;
+  /** Odoo's reason for not closing the order, until the job is closed or reopened (src/lib/odooCloseRules.ts). */
+  closeNeeds?: string;
 }
 
 export function parseOdooSent(v: unknown): OdooSent | undefined {
   const r = v as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || typeof r.notes !== 'string') return undefined;
-  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true };
+  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}) };
 }
 
 /** When the tech tapped On my way, Arrived and Work done, ms. */

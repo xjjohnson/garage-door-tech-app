@@ -9,6 +9,7 @@
 import { Discount, discountKey, discountLineName, parseDiscount } from './discounts';
 import type { OdooClient } from './odoo';
 import { lineValues, OdooRef, parseRef, serviceProduct } from './odooSales';
+import { type PlanWho, soldPlan } from './odooPlanSales';
 import { termsNote } from './odooSettings';
 import { At, AutoHeadings, findSame, hasSections, insertLine, orderLines, paymentsHeading, planHeading, signKey } from './ticketSections';
 import type { PriceBookItem } from './priceBook';
@@ -442,13 +443,13 @@ const toCents = (v: unknown) => (typeof v === 'number' ? Math.round(v * 100) : 0
 /** Saves of the same estimate wait for each other, and a quotation made is remembered, so a slow save can't make a second one. */
 const saving = new Map<string, Promise<unknown>>();
 
-export async function syncTicket(client: OdooClient, partnerId: number, t: Ticket, ref: string, now: number, key?: string, auto?: AutoHeadings): Promise<{ order: OdooRef; totals: TicketTotals; depositsSaved: string; planSaved: string }> {
-  if (!key) return syncTicketNow(client, partnerId, t, ref, now, auto);
+export async function syncTicket(client: OdooClient, partnerId: number, t: Ticket, ref: string, now: number, key?: string, auto?: AutoHeadings, who?: PlanWho): Promise<{ order: OdooRef; totals: TicketTotals; depositsSaved: string; planSaved: string }> {
+  if (!key) return syncTicketNow(client, partnerId, t, ref, now, auto, who);
   const prev = saving.get(key);
   const run = (async () => {
     const before = prev ? ((await prev.catch(() => undefined)) as { order?: OdooRef } | undefined) : undefined;
     // An earlier save of this estimate just made its quotation (the phone hadn't noted it yet): update that one.
-    return syncTicketNow(client, partnerId, !t.order && before?.order ? { ...t, order: before.order } : t, ref, now, auto);
+    return syncTicketNow(client, partnerId, !t.order && before?.order ? { ...t, order: before.order } : t, ref, now, auto, who);
   })();
   saving.set(key, run);
   const done = () => void (saving.get(key) === run && saving.delete(key));
@@ -456,7 +457,7 @@ export async function syncTicket(client: OdooClient, partnerId: number, t: Ticke
   return run;
 }
 
-async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, ref: string, now: number, auto?: AutoHeadings): Promise<{ order: OdooRef; totals: TicketTotals; depositsSaved: string; planSaved: string }> {
+async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, ref: string, now: number, auto?: AutoHeadings, who?: PlanWho): Promise<{ order: OdooRef; totals: TicketTotals; depositsSaved: string; planSaved: string }> {
   const lines = toQuoteLines(t);
   const needService = lines.some((l) => l.cents !== 0 && !l.productId);
   const service = needService ? await serviceProduct(client) : 0;
@@ -466,12 +467,14 @@ async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, r
   const body: Record<string, unknown>[] = [];
   // The plan fee sorts last. On a ticket with sections it gets its own heading, so it doesn't read as part of the last repair section.
   const sectioned = hasSections(t.lines);
+  // A plan the owner set up as an Odoo product (recurring order) goes on the quotation as that product, with the house as its service location, so Odoo makes the repeat when it is confirmed.
+  const sold = t.plan && t.plan.priceCents > 0 && who ? await soldPlan(client, partnerId, t.plan.name, who) : undefined;
   for (const l of orderLines(t.lines)) {
     if (l.planFee && sectioned) body.push({ display_type: 'line_section', name: planHeading(auto) });
     if (isText(l)) body.push({ display_type: l.kind === 'note' ? 'line_note' : 'line_section', name: l.name });
     else {
       const q = priced[at++];
-      if (q) body.push(...lineValues([q], {}, () => service, 'product_uom_qty'));
+      if (q) body.push(...lineValues([l.planFee && sold ? { ...q, productId: sold.productId } : q], {}, () => service, 'product_uom_qty'));
     }
   }
   // A dollar discount is the last quote line, after the others.
@@ -495,11 +498,11 @@ async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, r
   } else if (order) {
     // The note (terms) is only touched once the switch has been used, so a note typed in Odoo isn't wiped by a plain save.
     const termsVals = t.terms === undefined ? {} : { note: t.terms ? (await termsNote(client)) || false : false };
-    await client.call('sale.order', 'write', [[order.id], { client_order_ref: ref || false, ...ship, ...termsVals, order_line: [[5, 0, 0], ...vals.map((v) => [0, 0, v])] }]);
+    await client.call('sale.order', 'write', [[order.id], { client_order_ref: ref || false, ...ship, ...termsVals, ...(sold ? { fsm_location_id: sold.locationId } : {}), order_line: [[5, 0, 0], ...vals.map((v) => [0, 0, v])] }]);
   } else {
     // Clean by default: an explicit empty note keeps Odoo's default terms off the new quotation. The switch on the ticket turns the terms on.
     const terms = t.terms ? await termsNote(client) : '';
-    const id = (await client.call('sale.order', 'create', [{ partner_id: partnerId, client_order_ref: ref || false, partner_shipping_id: partnerId, ...ship, note: terms || false, order_line: vals.map((v) => [0, 0, v]) }])) as number;
+    const id = (await client.call('sale.order', 'create', [{ partner_id: partnerId, client_order_ref: ref || false, partner_shipping_id: partnerId, ...ship, ...(sold ? { fsm_location_id: sold.locationId } : {}), note: terms || false, order_line: vals.map((v) => [0, 0, v]) }])) as number;
     order = { id, name: `#${id}` };
   }
   const [r] = (await client.call('sale.order', 'read', [[order.id]], { fields: ['name', 'amount_untaxed', 'amount_tax', 'amount_total'] })) as Record<string, unknown>[];
