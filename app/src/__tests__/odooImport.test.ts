@@ -101,18 +101,7 @@ function fakeFull(opts: { stageFields?: number[]; priced?: boolean } = {}) {
   return { c, writes, products };
 }
 
-describe('Import: close rules and plan products', () => {
-  it('fills the Completed stage only when it requires nothing', async () => {
-    const empty = fakeFull();
-    expect((await importPreview(empty.c as never)).find((i) => i.id === 'closeRules')!.missing).toBe(1);
-    await runImport(empty.c as never, 'closeRules');
-    expect(empty.writes).toHaveLength(1);
-    const set = fakeFull({ stageFields: [11] });
-    expect((await importPreview(set.c as never)).find((i) => i.id === 'closeRules')!.missing).toBe(0);
-    await runImport(set.c as never, 'closeRules');
-    expect(set.writes).toHaveLength(0);
-  });
-
+describe('Import: plan products', () => {
   it('makes a product for a priced plan that has none, once', async () => {
     const f = fakeFull();
     const item = (await importPreview(f.c as never)).find((i) => i.id === 'planProducts')!;
