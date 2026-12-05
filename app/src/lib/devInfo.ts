@@ -89,7 +89,7 @@ export interface DiagnosticsInput {
 
 /** One text file for sending to whoever's fixing something: build, phone, Odoo, setup check, queue, sync, storage and the log. */
 export function diagnosticsText(d: DiagnosticsInput): string {
-  const setup = d.setup ? d.setup.map((r) => `  ${r.state === 'ok' ? 'OK     ' : r.state === 'warn' ? 'LOOK   ' : 'MISSING'} ${r.label}: ${r.detail}`) : ['  not run'];
+  const setup = d.setup ? d.setup.map((r) => `  ${r.state === 'ok' ? 'OK     ' : r.state === 'info' ? 'OPTION ' : r.state === 'warn' ? 'LOOK   ' : 'MISSING'} ${r.label}: ${r.detail}`) : ['  not run'];
   return redact(formatLog(d.entries, [
     `${currentFlavor().appName} diagnostics`,
     d.buildInfo,

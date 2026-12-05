@@ -64,7 +64,7 @@ describe('add-on status', () => {
   });
 
   it('describes each state in plain words', () => {
-    expect(addonLine(addonInfo()).text).toMatch(/not installed \(optional\)/);
+    expect(addonLine(addonInfo()).text).toMatch(/not turned on .*\(optional\)/);
     setAddonForTests({ version: '0.10.0', modules: { fs_crew: '0.10.0' }, restartPending: true });
     expect(addonLine(addonInfo()).text).toMatch(/0\.10\.0.*restart is waiting/);
     setAddonForTests({ state: 'old', version: '0.0.1' });

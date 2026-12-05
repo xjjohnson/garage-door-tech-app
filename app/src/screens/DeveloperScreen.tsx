@@ -426,7 +426,7 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
       </View>
       {setup && client
         ? setup
-            .filter((r) => r.state !== 'ok')
+            .filter((r) => r.state !== 'ok' && r.state !== 'info')
             .map((r) => (
               <View key={r.id} style={styles.card} testID={`dev-setup-fix-${r.id}`}>
                 <Text style={styles.v}>{`${r.state === 'missing' ? 'Missing' : 'Look at'}: ${r.label}`}</Text>

@@ -8,7 +8,8 @@ import type { OdooSession } from './odoo';
 import { recurringSupport } from './odooRecurring';
 import { warrantyFieldsIn } from './odooEquipment';
 
-export type CheckState = 'ok' | 'missing' | 'warn';
+/** `info`: optional and not there; it is not counted as something to look at. */
+export type CheckState = 'ok' | 'missing' | 'warn' | 'info';
 
 export interface CheckResult {
   id: string;
@@ -72,9 +73,9 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
   out.push({
     id: 'addon',
     label: 'FS Crew add-on',
-    state: line.state === 'warn' ? 'warn' : 'ok',
+    state: line.state === 'warn' ? 'warn' : line.state === 'info' ? 'info' : 'ok',
     detail: line.text,
-    ...(addon.state === 'old' ? { fix: 'In Odoo, Settings > FS Crew > Update now, then sign in again on the phone.' } : addon.state === 'newer' ? { fix: 'Update the phone app so it understands this add-on.' } : {}),
+    ...(addon.state === 'absent' ? { fix: 'Only if you want it: in Odoo, open Apps (in the same database this phone is signed in to, shown on the Developer screen), search FS Crew and press Activate. Settings > FS Crew showing a version only means the files are on the server.' } : addon.state === 'old' ? { fix: 'In Odoo, Settings > FS Crew > Update now, then sign in again on the phone.' } : addon.state === 'newer' ? { fix: 'Update the phone app so it understands this add-on.' } : {}),
   });
 
   out.push(
@@ -156,6 +157,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
     );
   }
   if (s.kind === 'oca' && equipment && equipmentFields) {
+    const addonOn = addon.state === 'ok';
     const w = warrantyFieldsIn(equipmentFields);
     out.push(
       w.partsEnd
@@ -163,7 +165,21 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
         : { id: 'warranty', label: 'Warranty on equipment', state: 'warn', detail: 'Parts warranty end date not found. Warranty is saved in the equipment notes only.', fix: 'In Odoo, copy OCA product_warranty (from OCA/rma, 19.0) and then install Field Service Equipment Warranty (fieldservice_equipment_warranty). The app does not install anything.' },
       w.laborEnd
         ? { id: 'laborend', label: 'Labor warranty end date', state: 'ok', detail: 'FS Crew add-on labor end date found.' }
-        : { id: 'laborend', label: 'Labor warranty end date', state: 'warn', detail: 'Labor end date not found. The labor end is kept in the equipment notes only.', fix: 'Optional: update the FS Crew add-on to 1.2.0 or later (Settings > FS Crew > Update now). Warranty still works without it.' },
+        : addonOn
+          ? { id: 'laborend', label: 'Labor warranty end date', state: 'warn', detail: 'Labor end date not found. The labor end is kept in the equipment notes only.', fix: 'The add-on is on, but its Field Service part is not. In Odoo, Apps > FS Crew - Field Service link (fs_crew_fsm) > Activate. It needs Field Service Vehicle and Inventory installed first.' }
+          : { id: 'laborend', label: 'Labor warranty end date', state: 'info', detail: 'Needs the optional FS Crew add-on. The labor end is kept in the equipment notes only.' },
+    );
+  }
+  if (s.kind === 'oca') {
+    const vf = (await c.call('fsm.vehicle', 'fields_get', [], { attributes: ['type', 'relation'] }).catch(() => null)) as Record<string, unknown> | null;
+    const linked = !!vf && 'inventory_location_id' in vf;
+    const addonOn = addon.state === 'ok';
+    out.push(
+      linked
+        ? { id: 'vehiclelink', label: 'Truck stock link', state: 'ok', detail: 'Each vehicle can point to its stock location.' }
+        : addonOn && vf
+          ? { id: 'vehiclelink', label: 'Truck stock link', state: 'warn', detail: 'Vehicles have no stock location field. The app finds a truck by its name instead.', fix: 'In Odoo, Apps > FS Crew - Field Service link (fs_crew_fsm) > Activate. It needs Field Service Vehicle (fieldservice_vehicle) and Inventory installed first.' }
+          : { id: 'vehiclelink', label: 'Truck stock link', state: 'info', detail: 'Optional. The app finds a truck by its name instead.' },
     );
   }
   out.push(
