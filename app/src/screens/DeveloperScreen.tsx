@@ -21,7 +21,8 @@ import { formatLog, log, Logger, stamp } from '../lib/log';
 import { checkAndFetchOta, OtaApi, OtaCheck } from '../lib/otaUpdate';
 import { appsFound } from '../lib/odoo';
 import { describePending } from '../lib/pending';
-import { isOwner } from '../lib/scorecard';
+import { ROLE_CARDS } from '../lib/roles';
+import { useRoles } from '../lib/useRoles';
 import { CheckResult, runSetupCheck } from '../lib/setupCheck';
 import { onSyncStatus, requestSyncNow, syncStatus } from '../lib/syncNow';
 import { shareTextFile } from '../lib/shareText';
@@ -120,7 +121,8 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
   const [sync, setSync] = useState(syncStatus());
   const [setup, setSetup] = useState<CheckResult[] | null>(null);
   const [checking, setChecking] = useState(false);
-  const [owner, setOwner] = useState(false);
+  const { roles: myRoles } = useRoles();
+  const rolesText = myRoles.map((r) => ROLE_CARDS[r].label).join(', ');
   const [lastChecked, setLastChecked] = useState<number | null>(null);
   const [accountNote, setAccountNote] = useState<string | null>(null);
   const [signInAgain, setSignInAgain] = useState(false);
@@ -167,11 +169,9 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
   useEffect(() => {
     if (!client) {
       setSetup(null);
-      setOwner(false);
       return;
     }
     let alive = true;
-    isOwner(client).then((o) => alive && setOwner(o), () => undefined);
     runCheck(client).then((r) => alive && setSetup(r), () => undefined);
     return () => {
       alive = false;
@@ -230,7 +230,7 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
       update: details,
       beta,
       phone: phoneName(),
-      odoo: sess ? { url: sess.url, db: sess.db, user: sess.name || sess.login, role: owner ? 'owner' : 'tech' } : null,
+      odoo: sess ? { url: sess.url, db: sess.db, user: sess.name || sess.login, role: rolesText } : null,
       appsFound: sess ? appsFound(sess) : [],
       setup,
       pendingText: pending.total ? describePending(pending) : 'nothing',
@@ -310,7 +310,7 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
             <Line k="Signed in" v={s.name || s.login} />
             <Line k="Address" v={s.url.replace(/^https?:\/\//, '')} />
             <Line k="Database" v={s.db} />
-            <Line k="Role" v={owner ? 'Owner' : 'Tech'} />
+            <Line k={myRoles.length === 1 ? 'Role' : 'Roles'} v={rolesText} />
             <Line k="Apps" v={sessionApps.length ? sessionApps.join(', ') : 'none found'} testID="dev-apps" />
             <Line k="Worker" v={s.kind === 'oca' ? (s.me ? 'Field Service worker' : 'Not a Field Service worker') : s.kind === 'task' ? 'Project tasks' : 'No jobs app'} />
           </>

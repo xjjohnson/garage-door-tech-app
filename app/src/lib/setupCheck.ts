@@ -6,6 +6,7 @@
 import { addonInfo, addonLine } from './addonStatus';
 import type { OdooSession } from './odoo';
 import { recurringSupport } from './odooRecurring';
+import { warrantyFieldsIn } from './odooEquipment';
 
 export type CheckState = 'ok' | 'missing' | 'warn';
 
@@ -136,11 +137,12 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
     );
   }
 
-  const [survey, attendance, equipment] = await Promise.all([
+  const [survey, attendance, equipmentFields] = await Promise.all([
     hasModel(c, 'survey.survey'),
     hasModel(c, 'hr.attendance'),
-    s.kind === 'oca' ? hasModel(c, 'fsm.equipment') : Promise.resolve(true),
+    s.kind === 'oca' ? (c.call('fsm.equipment', 'fields_get', [], { attributes: ['type', 'readonly'] }).catch(() => null) as Promise<Record<string, { type?: string; readonly?: boolean }> | null>) : Promise.resolve(null),
   ]);
+  const equipment = s.kind !== 'oca' || (!!equipmentFields && typeof equipmentFields === 'object');
   out.push(
     survey
       ? { id: 'surveys', label: 'Surveys (inspections)', state: 'ok', detail: 'Survey app found.' }
@@ -151,6 +153,17 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
       equipment
         ? { id: 'equipment', label: 'Equipment (doors and openers)', state: 'ok', detail: 'Field Service Equipment found.' }
         : { id: 'equipment', label: 'Equipment (doors and openers)', state: 'warn', detail: 'Field Service Equipment not found.', fix: 'In Odoo, Apps > install Field Service Equipment Stock (fieldservice_equipment_stock) so doors and openers are tracked.' },
+    );
+  }
+  if (s.kind === 'oca' && equipment && equipmentFields) {
+    const w = warrantyFieldsIn(equipmentFields);
+    out.push(
+      w.partsEnd
+        ? { id: 'warranty', label: 'Warranty on equipment', state: 'ok', detail: 'Parts warranty end date found (Field Service Equipment Warranty).' }
+        : { id: 'warranty', label: 'Warranty on equipment', state: 'warn', detail: 'Parts warranty end date not found. Warranty is saved in the equipment notes only.', fix: 'In Odoo, copy OCA product_warranty (from OCA/rma, 19.0) and then install Field Service Equipment Warranty (fieldservice_equipment_warranty). The app does not install anything.' },
+      w.laborEnd
+        ? { id: 'laborend', label: 'Labor warranty end date', state: 'ok', detail: 'FS Crew add-on labor end date found.' }
+        : { id: 'laborend', label: 'Labor warranty end date', state: 'warn', detail: 'Labor end date not found. The labor end is kept in the equipment notes only.', fix: 'Optional: update the FS Crew add-on to 1.2.0 or later (Settings > FS Crew > Update now). Warranty still works without it.' },
     );
   }
   out.push(
