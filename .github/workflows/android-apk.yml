@@ -154,6 +154,31 @@ jobs:
         working-directory: app
         run: npm ci
 
+      # Push alerts (Johnsons only). The Firebase file comes from a repo secret and
+      # is never committed. Without the secret the APK still builds, just without
+      # push alerts. A file for the wrong app stops the build now, not on a phone.
+      - name: Write the Firebase file for push alerts
+        if: matrix.flavor == 'johnsons'
+        working-directory: app
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::warning title=No push alerts::Repo secret GOOGLE_SERVICES_JSON_BASE64 is not set, so this APK is built without push alerts."
+            exit 0
+          fi
+          umask 077
+          if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode --ignore-garbage > google-services.json || [ ! -s google-services.json ]; then
+            echo "::error title=Firebase file unreadable::GOOGLE_SERVICES_JSON_BASE64 isn't valid base64 of google-services.json. Re-encode it with: base64 -w0 google-services.json"
+            rm -f google-services.json
+            exit 1
+          fi
+          if ! grep -q '"package_name": *"com.xjjohnson.garagedoortech"' google-services.json; then
+            echo "::error title=Firebase file is for another app::google-services.json has no Android app with package com.xjjohnson.garagedoortech. In Firebase, add that Android app and download its file again."
+            rm -f google-services.json
+            exit 1
+          fi
+
       - name: Generate the Android project
         working-directory: app
         run: npx expo prebuild --platform android --no-install --clean

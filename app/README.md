@@ -55,6 +55,38 @@ Every run (pull requests too) also keeps the APK for 30 days under the run's
 Android only. An iPhone install outside Expo Go needs an Apple developer
 account and a build through Xcode or EAS.
 
+## Push alerts (Johnsons build)
+
+Odoo sends the alerts; the phone signs up and shows them. Code: `src/lib/push.ts`,
+`src/components/PushSync.tsx`, Settings > Alerts. It needs the FS Crew add-on
+(feature `push`) with push switched on and the Firebase key pasted in Odoo
+(Settings > FS Crew). The FS Crew build skips all of it.
+
+**Firebase file for the APK (one time).** Firebase console, project fs-crew:
+add an Android app with package `com.xjjohnson.garagedoortech`, download its
+`google-services.json`. Then add it as a repo secret named
+`GOOGLE_SERVICES_JSON_BASE64` (Settings > Secrets and variables > Actions),
+with the value from `base64 -w0 google-services.json` (on a Mac:
+`base64 -i google-services.json | tr -d '\n'`). Never commit the file or paste it in chat or an
+issue. The build writes it on the runner only and stops if it is for another
+app. Without the secret the APK still builds, just without push.
+
+**First event: "job assigned to you" (Odoo side, no add-on change).** In Odoo:
+Settings > Technical > Automation Rules > New. Model: Field Service Order.
+Trigger: "On save" with the field Worker (`person_id`) as the one to watch (or
+"When updated" on `person_id`). Action: Execute Code:
+
+```python
+for rec in records:
+    partner = rec.person_id.partner_id
+    users = env['res.users'].search([('partner_id', '=', partner.id)]) if partner else env['res.users']
+    if users:
+        env['fs_crew.push'].notify_users(users, 'New job', rec.name or 'A job was given to you', {'fsm_order_id': rec.id})
+```
+
+`fsm_order_id` makes a tap open that job. Test it from Settings > Alerts >
+"Send a test notification" first.
+
 ## Signing key
 
 Android only lets a new APK install over an installed app when both are

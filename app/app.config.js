@@ -6,7 +6,14 @@
 // GITHUB_RUN_NUMBER is the fallback so an over-the-air update published from
 // a workflow run records that run's number too; the screen shows it as the
 // build number. Neither changes the native app's runtime version.
+const fs = require('fs');
+const path = require('path');
 const flavors = require('./flavors');
+
+// The Firebase file for push alerts (Johnsons only). The GitHub build writes it
+// here from a repo secret; it is never committed. Without it the app still
+// builds and works, it just can't get push alerts.
+const googleServices = path.join(__dirname, 'google-services.json');
 
 module.exports = ({ config }) => {
   const id = process.env.APP_FLAVOR || 'johnsons';
@@ -23,6 +30,7 @@ module.exports = ({ config }) => {
     android: {
       ...config.android,
       package: f.appId,
+      ...(id === 'johnsons' && fs.existsSync(googleServices) ? { googleServicesFile: './google-services.json' } : {}),
       adaptiveIcon: { ...config.android.adaptiveIcon, ...f.adaptiveIcon },
       versionCode: Number(process.env.ANDROID_VERSION_CODE || process.env.GITHUB_RUN_NUMBER || 1),
     },
