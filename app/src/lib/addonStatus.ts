@@ -44,6 +44,9 @@ export interface AddonInfo {
 const ABSENT: AddonInfo = { state: 'absent', features: [], modules: {}, restartPending: false };
 
 let info: AddonInfo = ABSENT;
+/** Why the last status call said absent (Odoo's own words), so the setup check can show it. */
+let probeNote = '';
+export const addonProbeNote = (): string => probeNote;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -113,9 +116,14 @@ export async function refreshAddon(c: Caller): Promise<AddonInfo> {
         timer = setTimeout(() => no(new OdooError('timeout', 'network')), TIMEOUT_MS);
       }),
     ]);
-    await remember(parseStatus(raw), raw);
+    const next = parseStatus(raw);
+    probeNote = next.state === 'absent' ? 'Odoo answered, but not with the FS Crew status.' : '';
+    await remember(next, raw);
   } catch (e) {
-    if (!(e instanceof OdooError && e.kind === 'network')) await remember(ABSENT, null);
+    if (!(e instanceof OdooError && e.kind === 'network')) {
+      probeNote = e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200);
+      await remember(ABSENT, null);
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -124,7 +132,7 @@ export async function refreshAddon(c: Caller): Promise<AddonInfo> {
 
 /** The line for the Developer screen and the setup check. */
 export function addonLine(a: AddonInfo): { state: 'ok' | 'warn' | 'info'; text: string } {
-  if (a.state === 'absent') return { state: 'info', text: 'FS Crew add-on: not installed (optional). Everything works with plain Odoo. The add-on only adds repeat-safe saves (no double records after a bad signal), push alerts and the labor warranty end date.' };
+  if (a.state === 'absent') return { state: 'info', text: `FS Crew add-on: not turned on in the Odoo database this phone uses (optional). Everything works with plain Odoo. The add-on only adds repeat-safe saves (no double records after a bad signal), push alerts and the labor warranty end date.${probeNote ? ` Odoo said: ${probeNote}` : ''}` };
   const v = a.version ? ` ${a.version}` : '';
   if (a.state === 'old') return { state: 'warn', text: `FS Crew add-on${v}: older than this app wants. Update it in Odoo (Settings, FS Crew).` };
   if (a.state === 'newer') return { state: 'warn', text: `FS Crew add-on${v}: newer than this app understands. Update the phone app. Until then the app works as it does with plain Odoo.` };

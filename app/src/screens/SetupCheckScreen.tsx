@@ -7,7 +7,11 @@ import { useOdoo } from '../lib/useOdoo';
 import { colors, type, bw, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
-const MARK: Record<CheckResult['state'], string> = { ok: '✓', missing: '✗', warn: '!' };
+const MARK: Record<CheckResult['state'], string> = { ok: '✓', missing: '✗', warn: '!', info: 'i' };
+
+const RANK: Record<CheckResult['state'], number> = { missing: 0, warn: 1, info: 2, ok: 3 };
+/** Rows that need a look first, then optional notes, then what passes; keeps the original order inside each group. */
+const sortByNeed = (rs: CheckResult[]): CheckResult[] => rs.map((r, i) => ({ r, i })).sort((a, b) => RANK[a.r.state] - RANK[b.r.state] || a.i - b.i).map((x) => x.r);
 
 /** Checks what this version needs in Odoo and says how to fix what's missing. Read-only. */
 export function SetupCheckScreen() {
@@ -38,9 +42,9 @@ export function SetupCheckScreen() {
           {setupSummary(results)}
         </Text>
       ) : null}
-      {(results ?? []).map((r) => (
-        <View key={r.id} style={styles.row} testID={`setup-${r.id}`}>
-          <Text style={[styles.mark, r.state === 'ok' ? styles.ok : r.state === 'missing' ? styles.bad : styles.warn]} testID={`setup-${r.id}-${r.state}`}>
+      {sortByNeed(results ?? []).map((r) => (
+        <View key={r.id} style={[styles.row, r.state === 'missing' ? styles.rowBad : r.state === 'warn' ? styles.rowWarn : null]} testID={`setup-${r.id}`}>
+          <Text style={[styles.mark, r.state === 'ok' ? styles.ok : r.state === 'missing' ? styles.bad : r.state === 'warn' ? styles.warn : styles.info]} testID={`setup-${r.id}-${r.state}`}>
             {MARK[r.state]}
           </Text>
           <View style={styles.body}>
@@ -63,7 +67,10 @@ const useStyles = makeStyles(() => ({
   mark: { width: 32, fontSize: fs(26), fontWeight: '800', textAlign: 'center' },
   ok: { color: colors.ok },
   bad: { color: colors.stop },
-  warn: { color: colors.text },
+  warn: { color: colors.warn },
+  info: { color: colors.muted },
+  rowWarn: { borderColor: colors.warn, backgroundColor: colors.warnBg },
+  rowBad: { borderColor: colors.stop },
   body: { flex: 1, gap: sp(2) },
   label: { fontSize: type.label, fontWeight: '800', color: colors.text },
   detail: { fontSize: fs(16), fontWeight: '700', color: colors.muted },
