@@ -91,7 +91,7 @@ export function OdooQuoteSend({ job, option, signature }: { job: Job; option: Qu
     setError(null);
     try {
       const pid = await partner(client, job.customerId, { name: job.customer, phone: job.phone, address: job.address });
-      setOdooOrder(job.id, await sendOrder(client, pid, option.lines, sheet.odoo, orderRef(option.title ?? TIER_LABEL[option.tier], job.ticket?.shipTo?.address || job.address), job.ticket?.shipTo?.id));
+      setOdooOrder(job.id, await sendOrder(client, pid, option.lines, sheet.odoo, orderRef(option.title ?? TIER_LABEL[option.tier], job.ticket?.shipTo?.address || job.address), job.ticket?.shipTo?.id, `order-${job.id}-${option.tier}`));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -143,7 +143,7 @@ export function useInvoiceOdoo(now: () => number = Date.now) {
     if (given ?? job?.odooOrder) return given ?? job?.odooOrder;
     if (invoice.source !== 'ticket' || !job || !c.session.apps.sales) return undefined;
     try {
-      const order = await confirmOrderFor(c, pid, invoice.lines, sheet.odoo, invoice.ref ?? '', job.ticket?.order, invoice.shipTo?.id);
+      const order = await confirmOrderFor(c, pid, invoice.lines, sheet.odoo, invoice.ref ?? '', job.ticket?.order, invoice.shipTo?.id, `ticket-order-${invoice.id}`);
       setOdooOrder(job.id, order);
       return order;
     } catch (e) {
@@ -159,7 +159,7 @@ export function useInvoiceOdoo(now: () => number = Date.now) {
       const job = jobs.find((j) => j.id === invoice.jobId);
       const pid = await partner(c, invoice.customerId ?? job?.customerId, { name: invoice.billTo, phone: job?.phone ?? '', address: invoice.address });
       const order = await orderFor(c, invoice, pid, job, opts.order);
-      state = await sendInvoice(c, pid, invoice.lines, sheet.odoo, invoiceRef(invoice), order, invoice.shipTo?.id);
+      state = await sendInvoice(c, pid, invoice.lines, sheet.odoo, invoiceRef(invoice), order, invoice.shipTo?.id, `invoice-${invoice.id}`);
       // Repairs flagged on the inspection that never went on this invoice become reminders for sales (best effort; the invoice is already posted).
       if (job?.inspection) offerUnsoldRepairs(c, pid, job).catch((e) => log.warn('odoo', `repair reminders for invoice ${invoiceNo(invoice)}: ${message(e)}`));
       // Kept straight away, so a failure below (or a second send from elsewhere) never posts it twice.

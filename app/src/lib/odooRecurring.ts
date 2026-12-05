@@ -26,6 +26,8 @@ export interface RepeatRow {
   place?: string;
   /** The agreement this repeat is under, when Odoo links them. */
   agreementId?: number;
+  /** The name of the Odoo recurring template (the maintenance plan) it was made from, when it has one. */
+  templateName?: string;
 }
 
 export interface AgreementRow {
@@ -64,7 +66,7 @@ export async function recurringSupport(c: Caller): Promise<{ repeats: boolean; a
 export async function fetchRepeats(c: Caller, partnerId: number, limit = 20): Promise<RepeatRow[]> {
   const have = await fieldsOf(c, 'fsm.recurring');
   if (!have || !partnerId) return [];
-  const fields = ['name', 'state', 'fsm_frequency_set_id', 'start_date', 'end_date', 'location_id', 'active', 'agreement_id'].filter((f) => have.includes(f));
+  const fields = ['name', 'state', 'fsm_frequency_set_id', 'start_date', 'end_date', 'location_id', 'active', 'agreement_id', 'fsm_recurring_template_id'].filter((f) => have.includes(f));
   const rows = (await c.call('fsm.recurring', 'search_read', [['|', ['location_id.owner_id', 'child_of', partnerId], ['location_id.partner_id', 'child_of', partnerId]]], { fields, order: 'id desc', limit })) as Record<string, unknown>[];
   return rows.map((r) => ({
     id: r.id as number,
@@ -76,6 +78,7 @@ export async function fetchRepeats(c: Caller, partnerId: number, limit = 20): Pr
     end: str(r.end_date),
     place: m2o(r.location_id),
     agreementId: Array.isArray(r.agreement_id) && typeof r.agreement_id[0] === 'number' ? r.agreement_id[0] : undefined,
+    templateName: m2o(r.fsm_recurring_template_id),
   }));
 }
 
@@ -138,6 +141,8 @@ export interface NewRepeat {
   templateId?: number;
   /** When the repeat stops making visits (ms). */
   end?: number;
+  /** The Odoo recurring template for the plan; written on the repeat so Odoo itself knows which plan it is. */
+  planTemplateId?: number;
 }
 
 /**
@@ -156,6 +161,7 @@ export async function createRepeat(c: Caller, partnerId: number, r: NewRepeat): 
     ...(have.includes('description') ? { description: `${r.what} (made in the ${currentFlavor().appName} app)` } : {}),
     ...(r.templateId && have.includes('fsm_order_template_id') ? { fsm_order_template_id: r.templateId } : {}),
     ...(r.end && have.includes('end_date') ? { end_date: toOdooTime(r.end) } : {}),
+    ...(r.planTemplateId && have.includes('fsm_recurring_template_id') ? { fsm_recurring_template_id: r.planTemplateId } : {}),
   };
   const id = (await c.call('fsm.recurring', 'create', [vals])) as number;
   await setRepeatState(c, id, 'start');
@@ -274,4 +280,31 @@ export async function offerTuneUpPlan(c: Caller, partnerId: number, who: { custo
   if (!agreements) return { repeatId };
   const agreementId = await createAgreement(c, partnerId, { name: 'Yearly tune-up plan', notes: `Annual tune-up, offered after a repair (made in the ${currentFlavor().appName} app).`, start: now, repeatId });
   return { repeatId, agreementId };
+}
+
+
+/**
+ * Odoo's recurring template (fsm.recurring.template) for a maintenance plan, found by the plan's name or made the
+ * first time. A repeat made from it carries the plan in a real field, so Odoo knows which plan a customer is on even
+ * if the plan is later renamed here. Nothing else changes; undefined when this Odoo has no templates.
+ */
+export async function planTemplate(c: Caller, p: { name: string; description?: string; everyMonths: number; termMonths: number }, frequencySet: number): Promise<number | undefined> {
+  try {
+    const have = await fieldsOf(c, 'fsm.recurring.template');
+    if (!have || !have.includes('name')) return undefined;
+    const found = (await c.call('fsm.recurring.template', 'search', [[['name', '=', p.name]]], { limit: 1 })) as number[];
+    if (found[0]) return found[0];
+    const visits = p.termMonths > 0 ? Math.max(1, Math.floor(p.termMonths / Math.max(1, p.everyMonths))) : 0;
+    return (await c.call('fsm.recurring.template', 'create', [
+      {
+        name: p.name,
+        ...(have.includes('description') && p.description ? { description: p.description } : {}),
+        ...(have.includes('fsm_frequency_set_id') ? { fsm_frequency_set_id: frequencySet } : {}),
+        ...(have.includes('max_orders') && visits ? { max_orders: visits } : {}),
+      },
+    ])) as number;
+  } catch {
+    // A nice-to-have: the plan still works without the template.
+    return undefined;
+  }
 }

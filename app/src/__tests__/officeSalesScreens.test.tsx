@@ -20,6 +20,10 @@ const mockClient = {
         return [{ id: 80, name: 'S0080', partner_id: [9, 'Maria Lopez'], amount_total: 400, write_date: '2020-01-01 12:00:00', date_order: '2020-01-01 12:00:00', client_order_ref: false }];
       case 'res.partner.read':
         return [{ id: 9, phone: '(555) 010-0100', email: 'maria@test.test' }];
+      case 'account.journal.search_read':
+        return [{ id: 11, name: 'Bank', type: 'bank' }];
+      case 'account.payment.search_read':
+        return [];
       case 'account.journal.search':
         return [3];
       case 'account.payment.register.create':

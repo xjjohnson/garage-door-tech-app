@@ -8,7 +8,7 @@
  */
 import type { OdooClient } from './odoo';
 import type { TicketPlan } from './ticket';
-import { createAgreement, createRepeat, fetchAgreements, recurringSupport } from './odooRecurring';
+import { createAgreement, createRepeat, fetchAgreements, planTemplate, recurringSupport } from './odooRecurring';
 
 type Client = Pick<OdooClient, 'call' | 'session'>;
 
@@ -88,7 +88,8 @@ export async function setUpPlan(c: Client, partnerId: number, who: { customer: s
     const end = planEnd(plan, now);
     if (support.repeats && !done.repeatId) {
       const every = await planFrequencySet(c, plan);
-      done.repeatId = await createRepeat(c, partnerId, { customer: who.customer, address: who.address, every, start: addMonths(now, plan.everyMonths), what: plan.name, templateId: plan.jobTypeId, end: end === undefined ? undefined : end + DAY });
+      const planTemplateId = await planTemplate(c, plan, every);
+      done.repeatId = await createRepeat(c, partnerId, { customer: who.customer, address: who.address, every, planTemplateId, start: addMonths(now, plan.everyMonths), what: plan.name, templateId: plan.jobTypeId, end: end === undefined ? undefined : end + DAY });
     }
     if (support.agreements && !done.agreementId) {
       done.agreementId = await createAgreement(c, partnerId, { name: plan.name, notes: planNotesText(plan), start: now, end, repeatId: done.repeatId });

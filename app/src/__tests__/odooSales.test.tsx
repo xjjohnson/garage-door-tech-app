@@ -5,8 +5,9 @@ import { CUSTOMERS_STORAGE_KEY, parseCustomers } from '../lib/customers';
 import { DEFAULT_MATCH_FORM } from '../lib/forms';
 import { createInvoice, INVOICES_STORAGE_KEY, PAY_LABEL, parseInvoices } from '../lib/invoices';
 import { createJob, JOBS_STORAGE_KEY, parseJobs } from '../lib/jobs';
+import { setAddonForTests } from '../lib/addonStatus';
 import { Fetch, OdooClient } from '../lib/odoo';
-import { InvoiceGone, lineValues, readInvoice, sendInvoice, sendOrder, sendPayments, SERVICE_PRODUCT_CODE, voidInvoice, voidNote } from '../lib/odooSales';
+import { InvoiceGone, lineValues, paymentTag, pickJournal, readInvoice, sendInvoice, sendOrder, sendPayments, SERVICE_PRODUCT_CODE, voidInvoice, voidNote } from '../lib/odooSales';
 import { DEFAULT_PRICE_SHEET, PRICE_SHEET_STORAGE_KEY, PriceSheet } from '../lib/prices';
 import { buildQuote, QuoteLine } from '../lib/quote';
 import { renderApp } from '../testing/renderApp';
@@ -107,6 +108,10 @@ function fakeOdoo() {
         const d = args[0] as [string, string, unknown][];
         return reply(d[0][2] === 'cash' ? [] : [11]);
       }
+      case 'account.journal.search_read':
+        return reply([{ id: 11, name: 'Bank', type: 'bank' }]);
+      case 'account.payment.search_read':
+        return reply([]);
       case 'account.payment.register.create':
         return reply(40 + calls.filter((c) => c.method === 'create' && c.model === 'account.payment.register').length);
       case 'account.payment.register.action_create_payments': {
@@ -173,8 +178,8 @@ describe('quotes and invoices to Odoo (plain logic)', () => {
     expect(sent).toEqual(['p1', 'p2']);
     const wiz = o.calls.filter((x) => x.model === 'account.payment.register' && x.method === 'create');
     expect(wiz.map((w) => w.args[0])).toEqual([
-      { amount: 100, payment_date: '2026-11-11', journal_id: 11, communication: 'Cash' },
-      { amount: 259, payment_date: '2026-11-11', journal_id: 11, communication: 'Check 1042' },
+      { amount: 100, payment_date: '2026-11-11', journal_id: 11, communication: 'Cash [app p1]' },
+      { amount: 259, payment_date: '2026-11-11', journal_id: 11, communication: 'Check 1042 [app p2]' },
     ]);
     expect(wiz[0].kw.context).toEqual({ active_model: 'account.move', active_ids: [900] });
     expect(await readInvoice(c, 900, sent, 5)).toMatchObject({ residual: 0, paymentState: 'paid', sentPayments: ['p1', 'p2'] });
@@ -278,5 +283,71 @@ describe('an invoice deleted in Odoo', () => {
     });
     await settle(30);
     expect(o.calls.filter((x) => x.model === 'account.move' && x.method === 'read')).toHaveLength(reads);
+  });
+});
+
+describe('payment safety', () => {
+  it('picks the journal named for the way of paying, else by type', () => {
+    const js = [{ id: 1, name: 'Bank', type: 'bank' }, { id: 2, name: 'Cash', type: 'cash' }, { id: 3, name: 'Venmo', type: 'bank' }, { id: 4, name: 'Cash App', type: 'bank' }];
+    expect(pickJournal(js, 'venmo')).toBe(3);
+    expect(pickJournal(js, 'cashapp')).toBe(4);
+    expect(pickJournal(js, 'cash')).toBe(2);
+    expect(pickJournal(js, 'zelle')).toBe(1);
+    expect(pickJournal([{ id: 1, name: 'Bank', type: 'bank' }], 'cash')).toBe(1);
+    expect(pickJournal([], 'cash')).toBeUndefined();
+  });
+
+  it('does not register a payment whose tag is already in Odoo', async () => {
+    const calls: string[] = [];
+    const client = {
+      call: async (model: string, method: string) => {
+        calls.push(`${model}.${method}`);
+        if (model === 'account.payment' && method === 'search_read') return [{ id: 5 }];
+        throw new Error('should not be called');
+      },
+    };
+    const sent = await sendPayments(client as never, 900, [{ id: 'p9', method: 'cash', amount: 5000, at: Date.UTC(2026, 10, 11), reference: '' }], () => 'Cash');
+    expect(sent).toEqual(['p9']);
+    expect(calls).toEqual(['account.payment.search_read']);
+    expect(paymentTag('p9')).toBe('[app p9]');
+  });
+});
+
+describe('repeat-safe quotation and invoice saves', () => {
+  afterEach(() => setAddonForTests(null));
+
+  it('sends the quotation and invoice through the add-on with their request ids', async () => {
+    setAddonForTests({ state: 'ok', features: ['request_ids'] });
+    const o = fakeOdoo();
+    const base = o.fetchFn;
+    const once: { id: unknown; model: unknown }[] = [];
+    const fetchFn: Fetch = async (url, init) => {
+      const body = JSON.parse(String((init as { body: string }).body)) as { params: { service: string; method: string; args: unknown[] } };
+      const a = body.params.args as unknown[];
+      if (a[3] === 'fs_crew.request.once' && a[4] === 'fs_crew_create_once') {
+        const [rid, model, vals] = a[5] as [string, string, Record<string, unknown>];
+        once.push({ id: rid, model });
+        const made = await base(url, { ...init, body: JSON.stringify({ ...body, params: { ...body.params, args: [a[0], a[1], a[2], model, 'create', [vals], {}] } }) } as never);
+        const j = (await made.json()) as { result: number };
+        return { ok: true, json: async () => ({ jsonrpc: '2.0', result: { id: j.result, created: true } }) } as never;
+      }
+      return base(url, init);
+    };
+    const c = await OdooClient.signIn(fetchFn, login, 'k');
+    const option = buildQuote(MATCH, SHEET).options[0];
+    const order = await sendOrder(c, 300, option.lines, SHEET.odoo, '12 Oak St', undefined, 'order-j1-better');
+    await sendInvoice(c, 300, option.lines, SHEET.odoo, 'Invoice 1001', order, undefined, 'invoice-i1');
+    expect(once).toEqual([
+      { id: 'order-j1-better', model: 'sale.order' },
+      { id: 'invoice-i1', model: 'account.move' },
+    ]);
+  });
+
+  it('keeps the plain create without the add-on', async () => {
+    const o = fakeOdoo();
+    const c = await OdooClient.signIn(o.fetchFn, login, 'k');
+    const option = buildQuote(MATCH, SHEET).options[0];
+    await sendOrder(c, 300, option.lines, SHEET.odoo, '12 Oak St', undefined, 'order-j1-better');
+    expect(o.calls.some((x) => x.model === 'sale.order' && x.method === 'create')).toBe(true);
   });
 });
