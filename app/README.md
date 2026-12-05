@@ -64,12 +64,13 @@ Odoo sends the alerts; the phone signs up and shows them. Code: `src/lib/push.ts
 
 **Firebase file for the APK (one time).** Firebase console, project fs-crew:
 add an Android app with package `com.xjjohnson.garagedoortech`, download its
-`google-services.json`. Then add it as a repo secret named
-`GOOGLE_SERVICES_JSON_BASE64` (Settings > Secrets and variables > Actions),
-with the value from `base64 -w0 google-services.json` (on a Mac:
-`base64 -i google-services.json | tr -d '\n'`). Never commit the file or paste it in chat or an
-issue. The build writes it on the runner only and stops if it is for another
-app. Without the secret the APK still builds, just without push.
+`google-services.json`. Open the file as text, copy everything in it, and add
+a repo secret named `GOOGLE_SERVICES_JSON` (Settings > Secrets and variables >
+Actions) with the whole text as its value. No computer tools are needed. A
+base64-encoded copy in `GOOGLE_SERVICES_JSON_BASE64` also works. Never commit
+the file or paste it in chat or an issue. The build writes it on the runner
+only, never prints it, and stops if it is for another app. Without a secret the
+APK still builds, just without push.
 
 **First event: "job assigned to you" (Odoo side, no add-on change).** In Odoo:
 Settings > Technical > Automation Rules > New. Model: Field Service Order.
