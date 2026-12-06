@@ -117,3 +117,51 @@ describe('Import: plan products', () => {
     expect((await importPreview(f.c as never)).find((i) => i.id === 'planProducts')!.missing).toBe(0);
   });
 });
+
+function fakeTrucks(opts: { vehicles?: { id: number; name: string; person_id: unknown }[] } = {}) {
+  const vehicles = [...(opts.vehicles ?? [])];
+  const locations: string[] = [];
+  const c = {
+    session: { kind: 'oca', uid: 1, fields: [] },
+    call: async (model: string, method: string, args: unknown[]) => {
+      if (model === 'fsm.person' && method === 'fields_get') return { name: {}, phone: {}, email: {} };
+      if (model === 'fsm.person' && method === 'search_read') return [{ id: 1, name: 'Sam Lee' }, { id: 2, name: 'Pat Moe' }];
+      if (model === 'fsm.vehicle' && method === 'fields_get') return { name: {}, person_id: {}, inventory_location_id: {} };
+      if (model === 'fsm.vehicle' && method === 'search_read') return vehicles;
+      if (model === 'fsm.vehicle' && method === 'create') {
+        const v = args[0] as { name: string; person_id: number };
+        vehicles.push({ id: 90 + vehicles.length, name: v.name, person_id: v.person_id });
+        return 90;
+      }
+      if (model === 'stock.location' && method === 'search_read') {
+        const d = JSON.stringify(args[0]);
+        if (d.includes('"Stock"')) return [{ id: 1, complete_name: 'WH/Stock' }];
+        return [];
+      }
+      if (model === 'stock.location' && method === 'create') {
+        locations.push((args[0] as { name: string }).name);
+        return 40 + locations.length;
+      }
+      return true;
+    },
+  };
+  return { c, vehicles, locations };
+}
+
+describe('Import: a truck for each tech', () => {
+  it('counts only techs with no truck, by driver or by name', async () => {
+    const f = fakeTrucks({ vehicles: [{ id: 5, name: 'Truck 1', person_id: [1, 'Sam Lee'] }] });
+    const item = (await importPreview(f.c as never)).find((i) => i.id === 'techTrucks')!;
+    expect(item.names).toEqual(['Truck - Pat Moe']);
+  });
+
+  it('makes the vehicle and its stock location, and a second run makes nothing', async () => {
+    const f = fakeTrucks();
+    const r = await runImport(f.c as never, 'techTrucks');
+    expect(r.made).toBe(2);
+    expect(f.locations).toEqual(['Truck - Sam Lee', 'Truck - Pat Moe']);
+    expect(f.vehicles.map((v) => v.name)).toEqual(['Truck - Sam Lee', 'Truck - Pat Moe']);
+    const again = await runImport(f.c as never, 'techTrucks');
+    expect(again.made).toBe(0);
+  });
+});
