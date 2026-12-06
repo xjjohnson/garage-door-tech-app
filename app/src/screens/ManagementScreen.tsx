@@ -37,7 +37,7 @@ import {
   truckSource,
 } from '../lib/odooManage';
 import { FSM_TEMPLATES_STORAGE_KEY } from '../lib/fsmTemplates';
-import { addStarterPlans, archivePlan, blankPlan, fetchPlans, MaintenancePlan, PLANS_STORAGE_KEY, planSummary, plansProblem, savePlan } from '../lib/maintenancePlans';
+import { archivePlan, blankPlan, fetchPlans, MaintenancePlan, PLANS_STORAGE_KEY, planSummary, plansProblem, savePlan } from '../lib/maintenancePlans';
 import { resetQuoteTemplates } from '../lib/useQuoteTemplates';
 import { isOwner } from '../lib/scorecard';
 import { useOdoo } from '../lib/useOdoo';
@@ -147,7 +147,7 @@ export function ManagementScreen() {
           {tab === 'trucks' ? <Trucks client={client} canEdit={owner === true} /> : null}
           {tab === 'roles' ? <RolesTab client={client} /> : null}
           {tab === 'customerTypes' ? <CustomerTypesTab client={client} canEdit={owner === true} /> : null}
-          {tab === 'plans' ? <Plans client={client} canEdit={owner === true} /> : null}
+          {tab === 'plans' ? <Plans client={client} canEdit={owner === true} onImport={() => setTab('import')} /> : null}
           {tab === 'discounts' ? <DiscountsTab canEdit={owner === true} /> : null}
           {tab === 'pricelists' ? <PricelistEditor client={client} canEdit={owner === true} /> : null}
           {tab === 'texts' ? <TextsTab canEdit={owner === true} /> : null}
@@ -626,7 +626,7 @@ function Chips<T>({ options, value, onPick, canEdit, testID }: { options: { id: 
 
 const intOf = (v: string) => Number.parseInt(v.replace(/\D/g, ''), 10) || 0;
 
-function Plans({ client, canEdit }: TabProps) {
+function Plans({ client, canEdit, onImport }: TabProps & { onImport: () => void }) {
   const styles = useStyles();
   const [problem, setProblem] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -638,7 +638,6 @@ function Plans({ client, canEdit }: TabProps) {
   const [jobTypes, setJobTypes] = useState<Choice[]>([]);
   const [price, setPrice] = useState('');
   const [perks, setPerks] = useState('');
-  const [starterMsg, setStarterMsg] = useState('');
   const customerTypes = useCustomerTypes();
   useEffect(() => {
     listJobTypes(client).then((l) => setJobTypes(l.map((t) => ({ id: t.id, label: t.name })))).catch(() => undefined);
@@ -729,29 +728,14 @@ function Plans({ client, canEdit }: TabProps) {
       ))}
       {rows?.length === 0 ? (
         <View style={styles.stack}>
-          <Text style={styles.note} testID="manage-plans-empty">No plans yet. You can start with Yearly tune-up, Twice-a-year and Commercial / Property manager, then set prices and wording yourself.</Text>
+          <Text style={styles.note} testID="manage-plans-empty">No plans yet. Starter plans (Yearly tune-up, Twice-a-year, Commercial) are made under Import.</Text>
           {canEdit ? (
-            <Pressable
-              onPress={async () => {
-                setStarterMsg('');
-                try {
-                  const n = await addStarterPlans(client);
-                  setStarterMsg(`Made ${n} plan${n === 1 ? '' : 's'} in Odoo.`);
-                  reload();
-                } catch (e) {
-                  setStarterMsg(`Not made: ${errText(e)}`);
-                }
-              }}
-              accessibilityRole="button"
-              testID="manage-plans-starter"
-              style={styles.back}
-            >
-              <Text style={styles.buttonText}>Add starter plans</Text>
+            <Pressable onPress={onImport} accessibilityRole="button" testID="manage-plans-starter" style={styles.back}>
+              <Text style={styles.buttonText}>Go to Import</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
-      {starterMsg ? <Text style={styles.note} testID="manage-plans-msg">{starterMsg}</Text> : null}
       <AddButton show={canEdit} label="Add a plan" testID="manage-plan-new" onPress={() => open(blankPlan())} />
     </View>
   );
