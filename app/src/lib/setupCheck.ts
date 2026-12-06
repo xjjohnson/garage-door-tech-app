@@ -246,6 +246,17 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
         : { id: 'truck', label: 'Truck stock', state: 'warn', detail: 'No location named "Truck".', fix: 'Inventory > Configuration > Locations > New, named like "Truck 1" (turn on Storage Locations first).', fixId: 'truck' },
   );
 
+  // Hand to truck makes an internal transfer. Odoo hides that operation type until Storage Locations is on.
+  if (trucks !== null) {
+    const shown = await count(c, 'stock.picking.type', [['code', '=', 'internal']]);
+    const hidden = shown === 0 ? await c.call('stock.picking.type', 'search_count', [[['code', '=', 'internal'], ['active', '=', false]]]).catch(() => null) : null;
+    out.push(
+      shown === null || shown > 0
+        ? { id: 'internaltransfer', label: 'Internal transfers', state: 'ok', detail: 'Odoo has an internal transfer operation type.' }
+        : { id: 'internaltransfer', label: 'Internal transfers', state: 'warn', detail: typeof hidden === 'number' && hidden > 0 ? 'Odoo has the type but it is hidden (archived). Hand to truck still works, but Odoo lists look cleaner with it shown.' : 'Odoo has no internal transfer operation type, so Warehouse > Hand to truck cannot move parts.', fix: 'Inventory > Configuration > Settings > Storage Locations (turn on), then Save.', fixId: 'internal' },
+    );
+  }
+
   // The warehouse and purchasing areas: the Odoo pieces they use. Only reads; nothing is turned on for you.
   const [purchase, barcode, pricelists, pricelistGroup] = await Promise.all([hasModel(c, 'purchase.order'), hasModel(c, 'stock.move.line'), hasModel(c, 'product.pricelist.item'), hasGroup(c, s.uid, 'product.group_product_pricelist')]);
   out.push(

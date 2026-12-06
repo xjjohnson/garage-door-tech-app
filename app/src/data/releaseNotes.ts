@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.11',
+    title: 'Hand to truck works when Odoo hides Internal Transfers',
+    changes: ['Odoo hides the Internal Transfers operation type until Storage Locations is on, so Warehouse > Hand to truck said "Odoo has no internal transfer operation type". The app now finds a hidden one and uses it. Setup check has a new Internal transfers row with a Fix that shows it.'],
+    test: ['Warehouse > Ready for a tech > Hand to truck: it moves the part with no error. Setup check > Internal transfers shows OK or a Fix.'],
+  },
+  {
     release: '0.7.10',
     title: 'Truck found by the vehicle link',
     changes: ['If your Odoo vehicle (with you as driver) has a Stock location set by the FS Crew add-on, Truck stock uses that location. If not, it finds your truck by name like before.'],

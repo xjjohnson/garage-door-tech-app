@@ -9,7 +9,7 @@
 import { ensureTruckLocation } from './odooManage';
 import type { CheckClient } from './setupCheck';
 
-export type FixId = 'worker' | 'discounts' | 'pricelists' | 'templates' | 'truck' | 'closerules';
+export type FixId = 'worker' | 'discounts' | 'pricelists' | 'templates' | 'truck' | 'internal' | 'closerules';
 
 export interface FixPlan {
   /** Plain lines saying exactly what will be written in Odoo. Empty when `skip` is set. */
@@ -123,6 +123,21 @@ async function truckPlan(c: CheckClient): Promise<FixPlan> {
   };
 }
 
+async function internalPlan(c: CheckClient): Promise<FixPlan> {
+  const shown = (await c.call('stock.picking.type', 'search_count', [[['code', '=', 'internal']]]).catch(() => null)) as number | null;
+  if (shown === null) return nothing('Inventory is not installed or not readable.');
+  if (shown > 0) return nothing('Odoo already has an internal transfer operation type.');
+  const hidden = (await c.call('stock.picking.type', 'search', [[['code', '=', 'internal'], ['active', '=', false]]], { context: { active_test: false } }).catch(() => [])) as number[];
+  if (hidden.length === 0) return nothing('This Odoo has no internal transfer type at all. Turn on Storage Locations in Inventory > Configuration > Settings, then check again.');
+  return {
+    writes: [`Show ${hidden.length === 1 ? 'the hidden Internal Transfers operation type' : `the ${hidden.length} hidden Internal Transfers operation types`} (un-archive), the same as ticking Show in Inventory > Configuration > Operation Types.`],
+    apply: async () => {
+      await c.call('stock.picking.type', 'write', [hidden, { active: true }], { context: { active_test: false } });
+      return 'Internal Transfers is shown. Hand to truck can use it now.';
+    },
+  };
+}
+
 async function closeRulesPlan(c: CheckClient): Promise<FixPlan> {
   const have = (await c.call('fsm.stage', 'fields_get', [], { attributes: ['type'] }).catch(() => null)) as Record<string, unknown> | null;
   if (!have || !('validate_field_ids' in have)) return nothing('Field Service Stage Validation is not installed. Install it in Odoo first.');
@@ -153,6 +168,8 @@ export async function planFix(c: CheckClient, id: FixId): Promise<FixPlan> {
       return templatesPlan(c);
     case 'truck':
       return truckPlan(c);
+    case 'internal':
+      return internalPlan(c);
     case 'closerules':
       return closeRulesPlan(c);
   }
