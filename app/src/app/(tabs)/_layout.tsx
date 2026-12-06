@@ -213,7 +213,7 @@ function TabsShell() {
 function BookPill() {
   const styles = useStyles();
   return (
-    <Pressable onPress={() => router.push({ pathname: '/schedule', params: { book: 'new' } })} accessibilityRole="button" testID="home-book-visit" style={({ pressed }) => [styles.newJob, pressed && styles.headPressed]}>
+    <Pressable onPress={() => router.push({ pathname: '/new-job', params: { when: 'later' } })} accessibilityRole="button" testID="home-book-visit" style={({ pressed }) => [styles.newJob, pressed && styles.headPressed]}>
       <Icon name="plus" size={16} color={colors.onHead} />
       <Text style={styles.settingsText}>Book a visit</Text>
     </Pressable>

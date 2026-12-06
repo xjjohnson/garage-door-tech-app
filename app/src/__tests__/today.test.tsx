@@ -35,8 +35,9 @@ describe('Today', () => {
     expect(screen.queryByTestId('sync-now')).toBeNull();
     expect(screen.queryByTestId('open-settings')).toBeNull();
     await fireEvent.press(screen.getByTestId('home-book-visit'));
-    expect(app.getPathname()).toBe('/schedule');
-    expect(screen.getByTestId('book-sheet')).toBeTruthy();
+    expect(app.getPathname()).toBe('/new-job');
+    expect(screen.getByTestId('new-job')).toBeTruthy();
+    expect(screen.getByTestId('new-job-start')).toHaveTextContent('Save and book');
   });
 
   it("starts the next visit as a job and ties it to the appointment", async () => {

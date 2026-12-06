@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.16',
+    title: 'Book a visit opens the New job form',
+    changes: ['Book a visit (Home and customer page) now opens the same form as New job, with Book a time already picked. Pick a time and a tech on the next screen.'],
+    test: ['Tap Book a visit on Home: you get the New job form with "Save and book".', 'On a customer, tap Book a visit: their name and address are filled in.'],
+  },
+  {
     release: '0.7.15',
     title: 'Setup check: Manage Equipments and Manage Tags',
     changes: ['Setup check now looks at the Field Service switches Manage Equipments and Manage Tags, which hide the equipment and job-tag screens in Odoo while off. An Odoo administrator gets a Fix button that shows what it will do, then turns the switch on only after a tap. Nothing is installed and no old data is sent.'],

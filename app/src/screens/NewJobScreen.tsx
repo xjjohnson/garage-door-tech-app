@@ -46,7 +46,9 @@ export function NewJobScreen() {
   const kinds = templates.length ? templates.map((t) => t.name) : [...defaultJobTypes(garage)];
   const [chosen, setWhat] = useState<string | null>(null);
   const what = chosen && kinds.includes(chosen) ? chosen : kinds[0];
-  const [when, setWhen] = useState<When>('now');
+  // "Book a visit" opens this same form with "Book a time" already chosen.
+  const { when: whenParam } = useLocalSearchParams<{ when?: string }>();
+  const [when, setWhen] = useState<When>(whenParam === 'later' ? 'later' : 'now');
   const suggestions = picked ? [] : suggestCustomers(customers, name);
   // After a pick (a customer or a suggested address) the address list stays closed until it's edited.
   const [addressPicked, setAddressPicked] = useState(false);
