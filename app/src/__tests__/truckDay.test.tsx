@@ -4,7 +4,7 @@ import { DEFAULT_MATCH_FORM } from '../lib/forms';
 import { Invoice } from '../lib/invoices';
 import { createJob, Job, JOBS_STORAGE_KEY } from '../lib/jobs';
 import { OdooClient, OdooError } from '../lib/odoo';
-import { postPartsUsed, browseProducts, createProduct, findProductByCode, likeExact, searchProducts, NoTruckError, PartialSyncError, truckFor, receivePurchaseOrder, createPurchaseDraft, purchaseStates, sendPurchaseOrder, setTruckQty, syncTruck } from '../lib/odooStock';
+import { postPartsUsed, browseProducts, createProduct, findProductByCode, likeExact, searchProducts, NoTruckError, PartialSyncError, truckFor, linkedTruck, receivePurchaseOrder, createPurchaseDraft, purchaseStates, sendPurchaseOrder, setTruckQty, syncTruck } from '../lib/odooStock';
 import { matchItem, pickList, springSize } from '../lib/pickList';
 import { DEFAULT_PRICE_SHEET, PriceSheet } from '../lib/prices';
 import { Appointment } from '../lib/schedule';
@@ -235,6 +235,15 @@ describe('truck stock with Odoo Inventory (plain logic)', () => {
     const post = jest.fn(async () => true);
     await postPartsUsed({ ...o.client, call: post } as unknown as OdooClient, { model: 'fsm.order', id: 500 }, [{ name: 'Spring <250>', qty: 2 }]);
     expect(post).toHaveBeenCalledWith('fsm.order', 'message_post', [[500]], expect.objectContaining({ body: expect.stringContaining('2 × Spring <250>') }));
+  });
+
+  it("uses the tech's vehicle stock location first, and falls back when there is none", async () => {
+    const mk = (rows: unknown[] | Error, me = 5) => ({ session: { kind: 'oca', me, uid: 2, name: 'Sam Ortiz' }, call: jest.fn(async () => { if (rows instanceof Error) throw rows; return rows; }) }) as unknown as OdooClient;
+    expect(await linkedTruck(mk([{ id: 1, inventory_location_id: [44, 'WH/Van 9'] }]))).toMatchObject({ locationId: 44, name: 'WH/Van 9' });
+    expect(await linkedTruck(mk([]))).toBeNull();
+    expect(await linkedTruck(mk([{ inventory_location_id: [1, 'a'] }, { inventory_location_id: [2, 'b'] }]))).toBeNull();
+    expect(await linkedTruck(mk(new Error('no field')))).toBeNull();
+    expect(await linkedTruck(mk([{ inventory_location_id: [44, 'x'] }], 0))).toBeNull();
   });
 
   it("gives each tech their own truck: by name, else Truck 1, else they pick", async () => {
