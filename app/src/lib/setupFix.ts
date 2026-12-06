@@ -100,15 +100,25 @@ async function templatesPlan(c: CheckClient): Promise<FixPlan> {
   };
 }
 
+/** The truck the app matches to a tech by name: "Truck - <name>". */
+export const truckNameFor = (name: string): string => `Truck - ${name.trim()}`;
+
 async function truckPlan(c: CheckClient): Promise<FixPlan> {
   const have = (await c.call('stock.location', 'search_count', [[['usage', '=', 'internal'], ['name', 'ilike', 'truck']]]).catch(() => null)) as number | null;
   if (have === null) return nothing('Inventory is not installed or not readable, so there is nowhere to make a truck location.');
   if (have > 0) return nothing('There is already a truck location.');
+  // Named after your Odoo profile, which is how the app finds your truck.
+  let who = c.session.name?.trim() ?? '';
+  if (!who && c.session.uid) {
+    const [me] = (await c.call('res.users', 'read', [[c.session.uid]], { fields: ['name'] }).catch(() => [])) as { name?: string }[];
+    who = me?.name?.trim() ?? '';
+  }
+  const name = who ? truckNameFor(who) : STARTER_TRUCK;
   return {
-    writes: [`New Inventory location "${STARTER_TRUCK}" (internal), under the warehouse's Stock location.`],
+    writes: [`New Inventory location "${name}" (internal), under the warehouse's Stock location. The app finds your truck by your name.`],
     apply: async () => {
-      const made = await ensureTruckLocation(c as never, STARTER_TRUCK);
-      return `Made ${made.label}. Rename it in Odoo to match your truck.`;
+      const made = await ensureTruckLocation(c as never, name);
+      return `Made ${made.label}. Other techs get theirs the same way, named Truck - and their name.`;
     },
   };
 }
