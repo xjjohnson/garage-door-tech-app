@@ -104,13 +104,14 @@ describe('Management screen', () => {
 });
 
 describe('Management > Maintenance plans', () => {
-  it('adds the starter plans from an empty list', async () => {
+  it('points an empty list to Import instead of making starter plans itself', async () => {
     calls.length = 0;
     await render(<ManagementScreen />);
     await fireEvent.press(await screen.findByTestId('manage-tab-plans'));
     expect(await screen.findByTestId('manage-plans-empty')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('manage-plans-starter'));
-    await waitFor(() => expect(calls.filter((c) => c[0] === 'agreement' && c[1] === 'create')).toHaveLength(3));
+    expect(await screen.findByTestId('manage-import')).toBeTruthy();
+    expect(calls.some((c) => c[0] === 'agreement' && c[1] === 'create')).toBe(false);
   });
 
   it('adds a plan with a price and saves it as an agreement', async () => {
