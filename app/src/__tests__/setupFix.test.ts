@@ -77,10 +77,10 @@ describe('setup fixes', () => {
     expect((await planFix(c, 'templates')).skip).toBeTruthy();
   });
 
-  it('makes a starter Truck 1 under Stock, and skips when a truck exists', async () => {
+  it('makes a truck named after your profile under Stock, and skips when a truck exists', async () => {
     const c = fake();
     await (await planFix(c, 'truck')).apply();
-    expect(c.calls.find((x) => x.model === 'stock.location' && x.method === 'create')?.args).toEqual([{ name: 'Truck 1', usage: 'internal', location_id: 3 }]);
+    expect(c.calls.find((x) => x.model === 'stock.location' && x.method === 'create')?.args).toEqual([{ name: 'Truck - J', usage: 'internal', location_id: 3 }]);
     expect((await planFix(fake({ trucks: 1 }), 'truck')).skip).toBeTruthy();
   });
 

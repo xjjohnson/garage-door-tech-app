@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.9',
+    title: 'Truck stock fix names the truck after you',
+    changes: ['The Setup check Truck stock Fix now makes "Truck - <your name>" (from your Odoo profile) instead of "Truck 1", so the app finds your truck by itself.'],
+    test: ['Setup check as the Odoo admin with no truck: Fix on Truck stock lists "Truck - <your name>".'],
+  },
+  {
     release: '0.7.8',
     title: 'Fix buttons on the Setup check',
     changes: [
