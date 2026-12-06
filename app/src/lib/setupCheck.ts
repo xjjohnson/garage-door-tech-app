@@ -136,9 +136,10 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
         : { id: 'recurring', label: 'Repeating visits', state: 'warn', detail: 'Field Service Recurring not found.', fix: 'In Odoo, Apps > install Field Service Recurring (fieldservice_recurring) for yearly tune-ups and repeating visits.' },
       r.agreements
         ? { id: 'agreements', label: 'Service agreements', state: 'ok', detail: 'Agreements found.' }
-        : { id: 'agreements', label: 'Service agreements', state: 'warn', detail: 'Agreement app not found.', fix: 'In Odoo, Apps > install Agreement (agreement) for service agreements.' },
+        : { id: 'agreements', label: 'Service agreements', state: 'warn', detail: 'Agreement app not found.', fix: 'In Odoo, Apps > install Agreement (agreement, from OCA/agreement 19.0, not OCA/contract) for service agreements.' },
     );
     out.push(...(await ocaExtras(c)));
+    out.push(...(await ocaCore(c)));
   }
 
   const [survey, attendance, equipmentFields] = await Promise.all([
@@ -157,6 +158,9 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
       equipment
         ? { id: 'equipment', label: 'Equipment (doors and openers)', state: 'ok', detail: 'Field Service Equipment found.' }
         : { id: 'equipment', label: 'Equipment (doors and openers)', state: 'warn', detail: 'Field Service Equipment not found.', fix: 'In Odoo, Apps > install Field Service Equipment Stock (fieldservice_equipment_stock) so doors and openers are tracked.' },
+      equipment && equipmentFields && 'lot_id' in equipmentFields && 'product_id' in equipmentFields
+        ? { id: 'equipmentstock', label: 'Equipment product and serial', state: 'ok', detail: 'Field Service Equipment Stock found.' }
+        : { id: 'equipmentstock', label: 'Equipment product and serial', state: 'warn', detail: 'Equipment has no product or serial number field.', fix: 'In Odoo, Apps > install Field Service Equipment Stock (fieldservice_equipment_stock) so a part sold becomes equipment with its serial.' },
     );
   }
   if (s.kind === 'oca' && equipment && equipmentFields) {
@@ -263,6 +267,30 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
 }
 
 /**
+ * The core Field Service pieces the phone relies on that had no row of their own:
+ * jobs to invoices (fieldservice_account), truck part moves (fieldservice_stock) and
+ * vehicles (fieldservice_vehicle, optional). Only reads.
+ */
+async function ocaCore(c: CheckClient): Promise<CheckResult[]> {
+  const [orderFields, pickingFields, vehicle] = await Promise.all([
+    c.call('fsm.order', 'fields_get', [], { attributes: ['type'] }).catch(() => null) as Promise<Record<string, unknown> | null>,
+    c.call('stock.picking', 'fields_get', [], { attributes: ['type'] }).catch(() => null) as Promise<Record<string, unknown> | null>,
+    hasModel(c, 'fsm.vehicle'),
+  ]);
+  return [
+    orderFields && 'invoice_ids' in orderFields
+      ? { id: 'fsmaccount', label: 'Jobs to invoices', state: 'ok', detail: 'Field Service Accounting found.' }
+      : { id: 'fsmaccount', label: 'Jobs to invoices', state: 'warn', detail: 'Field Service Accounting not found.', fix: 'In Odoo, Apps > install Field Service Accounting (fieldservice_account) so a job and its invoice are linked.' },
+    pickingFields && 'fsm_order_id' in pickingFields
+      ? { id: 'fsmstock', label: 'Parts used on jobs (stock)', state: 'ok', detail: 'Field Service Stock found.' }
+      : { id: 'fsmstock', label: 'Parts used on jobs (stock)', state: 'warn', detail: 'Field Service Stock not found.', fix: 'In Odoo, Apps > install Field Service Stock (fieldservice_stock) so parts used on a job move out of the truck.' },
+    vehicle
+      ? { id: 'vehicle', label: 'Vehicles (trucks)', state: 'ok', detail: 'Field Service Vehicle found.' }
+      : { id: 'vehicle', label: 'Vehicles (trucks)', state: 'info', detail: 'Optional. Field Service Vehicle (fieldservice_vehicle) not found, so the app finds a truck by its stock location name. The FS Crew Field Service link also needs it.', fix: 'In Odoo, Apps > install Field Service Vehicle (fieldservice_vehicle).' },
+  ];
+}
+
+/**
  * The three optional OCA apps the phone uses when they are there (Stage Validation, Sale Recurring, Route).
  * Each shows as `info` when missing, since the phone works without them as it always did.
  */
@@ -278,7 +306,7 @@ async function ocaExtras(c: CheckClient): Promise<CheckResult[]> {
   );
   const sells = await saleRecurringOn(c as never);
   if (!sells) {
-    out.push({ id: 'planproducts', label: 'Plans sold as Odoo products', state: 'info', detail: 'Optional. Field Service Sale Recurring (fieldservice_sale_recurring) not found, so the phone makes the repeating visit itself.', fix: 'In Odoo, install Field Service Sales (fieldservice_sale); it brings Sale Recurring with it.' });
+    out.push({ id: 'planproducts', label: 'Plans sold as Odoo products', state: 'info', detail: 'Optional. Field Service Sale Recurring (fieldservice_sale_recurring) not found, so the phone makes the repeating visit itself.', fix: 'In Odoo, install Field Service Sale Recurring by name (fieldservice_sale_recurring). Installing fieldservice_sale does not bring it; it needs fieldservice_recurring, fieldservice_sale and fieldservice_account.' });
   } else {
     const [plans, perJob] = await Promise.all([count(c, 'product.template', [['field_service_tracking', '=', 'recurring']]), count(c, 'product.template', [['field_service_tracking', 'in', ['sale', 'line']]])]);
     out.push(
