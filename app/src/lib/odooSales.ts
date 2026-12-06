@@ -156,7 +156,7 @@ export async function confirmOrderFor(client: OdooClient, partnerId: number, lin
  * Sends an invoice and posts it. When the job's sales order is in Odoo, the
  * invoice lines are tied to its lines, so Odoo shows the order as invoiced.
  */
-export async function sendInvoice(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, order?: OdooRef, shipId?: number, requestId?: string): Promise<OdooInvoiceState> {
+export async function sendInvoice(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, order?: OdooRef, shipId?: number, requestId?: string, fsmOrderId?: number): Promise<OdooInvoiceState> {
   const vals = await prepare(client, lines, links, 'quantity');
   if (order) {
     const orderLines = (await client.call('sale.order.line', 'search_read', [[['order_id', '=', order.id], ['display_type', '=', false]]], { fields: ['id'], order: 'sequence asc, id asc' })) as { id: number }[];
@@ -178,7 +178,27 @@ export async function sendInvoice(client: OdooClient, partnerId: number, lines: 
   // With the add-on the request id makes a resend after a lost reply return the first invoice. Posting an already posted invoice does nothing.
   const id = requestId && addonHas('request_ids') ? await createOnce(client, 'account.move', requestId, moveVals) : ((await client.call('account.move', 'create', [moveVals])) as number);
   await postMove(client, id);
+  if (fsmOrderId) await linkInvoiceToJob(client, id, fsmOrderId);
   return readInvoice(client, id, []);
+}
+
+/**
+ * Ties an invoice to the job's Field Service order, so Odoo's "Field Service orders
+ * associated to this invoice" fills in. OCA's fieldservice_account keeps the link on the
+ * order (invoice_lines, the invoice's product lines); the invoice's own list is worked out
+ * from it. Best effort: without that module, or if Odoo refuses, the invoice stands as is.
+ */
+export async function linkInvoiceToJob(client: Pick<OdooClient, 'call'>, moveId: number, fsmOrderId: number): Promise<boolean> {
+  try {
+    const f = (await client.call('fsm.order', 'fields_get', [['invoice_lines']], { attributes: ['type'] })) as Record<string, unknown>;
+    if (!f.invoice_lines) return false;
+    const ids = (await client.call('account.move.line', 'search', [[['move_id', '=', moveId], ['display_type', '=', 'product']]])) as number[];
+    if (!ids.length) return false;
+    await client.call('fsm.order', 'write', [[fsmOrderId], { invoice_lines: ids.map((i) => [4, i]) }]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

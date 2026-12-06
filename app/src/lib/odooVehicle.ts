@@ -1,7 +1,7 @@
 /**
  * The Vehicle on an Odoo job (OCA Field Service Vehicles). The app fills it
  * from the assigned tech's own truck, only when that is clear: their Default
- * Vehicle, else the one vehicle that lists them as its driver. No truck, or two, leaves it as it is.
+ * Vehicle, else the one vehicle that lists them as its driver, else the one vehicle named for them. No truck, or two, leaves it as it is.
  * Kept free of React.
  */
 import type { OdooClient } from './odoo';
@@ -21,6 +21,17 @@ export async function vehicleVals(c: Caller, personId: number | undefined): Prom
   }
   try {
     const rows = (await c.call('fsm.vehicle', 'search', [[['person_id', '=', personId]]], { limit: 2 })) as number[];
+    if (rows.length === 1) return { vehicle_id: rows[0] };
+    if (rows.length > 1) return {};
+  } catch {
+    return {};
+  }
+  // Nobody is set as a vehicle's driver: a vehicle named for the tech ("Truck - Administrator") is theirs, when exactly one is.
+  try {
+    const [p] = (await c.call('fsm.person', 'read', [[personId]], { fields: ['name'] })) as { name?: unknown }[];
+    const name = typeof p?.name === 'string' ? p.name.trim() : '';
+    if (!name) return {};
+    const rows = (await c.call('fsm.vehicle', 'search', [[['name', 'ilike', name]]], { limit: 2 })) as number[];
     return rows.length === 1 ? { vehicle_id: rows[0] } : {};
   } catch {
     return {};
