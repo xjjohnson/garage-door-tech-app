@@ -37,7 +37,7 @@ describe('Today', () => {
     await fireEvent.press(screen.getByTestId('home-book-visit'));
     expect(app.getPathname()).toBe('/new-job');
     expect(screen.getByTestId('new-job')).toBeTruthy();
-    expect(screen.getByTestId('new-job-start')).toHaveTextContent('Save and book');
+    expect(screen.getByTestId('new-job-start')).toHaveTextContent('Start job');
   });
 
   it("starts the next visit as a job and ties it to the appointment", async () => {
@@ -87,6 +87,8 @@ describe('new job and the job hub', () => {
     const app = await renderApp('/jobs');
     await fireEvent.press(screen.getByTestId('jobs-new-job'));
     expect(app.getPathname()).toBe('/new-job');
+    expect(screen.getByTestId('new-job-start')).toHaveTextContent('Save and book');
+    await fireEvent.press(screen.getByText("Now, I'm here"));
     await fireEvent.changeText(screen.getByTestId('new-job-name'), 'Sam Ortiz');
     await fireEvent.changeText(screen.getByTestId('new-job-address'), '9 Oak Ave');
     await fireEvent.changeText(screen.getByTestId('new-job-phone'), '555 222 3333');
