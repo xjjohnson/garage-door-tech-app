@@ -213,7 +213,7 @@ function TabsShell() {
 function BookPill() {
   const styles = useStyles();
   return (
-    <Pressable onPress={() => router.push({ pathname: '/new-job', params: { when: 'later' } })} accessibilityRole="button" testID="home-book-visit" style={({ pressed }) => [styles.newJob, pressed && styles.headPressed]}>
+    <Pressable onPress={() => router.push('/new-job')} accessibilityRole="button" testID="home-book-visit" style={({ pressed }) => [styles.newJob, pressed && styles.headPressed]}>
       <Icon name="plus" size={16} color={colors.onHead} />
       <Text style={styles.settingsText}>Book a visit</Text>
     </Pressable>
@@ -233,7 +233,7 @@ function AddPill() {
 function NewJobPill() {
   const styles = useStyles();
   return (
-    <Pressable onPress={() => router.push('/new-job')} accessibilityRole="button" testID="jobs-new-job" style={({ pressed }) => [styles.newJob, pressed && styles.headPressed]}>
+    <Pressable onPress={() => router.push({ pathname: '/new-job', params: { when: 'later' } })} accessibilityRole="button" testID="jobs-new-job" style={({ pressed }) => [styles.newJob, pressed && styles.headPressed]}>
       <Icon name="plus" size={16} color={colors.onHead} />
       <Text style={styles.settingsText}>New job</Text>
     </Pressable>

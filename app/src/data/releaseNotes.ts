@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.17',
+    title: 'New job opens on the right choice',
+    changes: ['From the Jobs tab, New job starts on Book a time. From Home, it starts on Now, I\'m here. A customer\'s Book a visit still starts on Book a time.'],
+    test: ['Jobs tab > New job: Book a time is picked.', 'Home > Book a visit: Now, I\'m here is picked.'],
+  },
+  {
     release: '0.7.16',
     title: 'Book a visit opens the New job form',
     changes: ['Book a visit (Home and customer page) now opens the same form as New job, with Book a time already picked. Pick a time and a tech on the next screen.'],
