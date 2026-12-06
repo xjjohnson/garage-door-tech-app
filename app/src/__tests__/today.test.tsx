@@ -108,10 +108,9 @@ describe('new job and the job hub', () => {
     await fireEvent.press(screen.getByTestId('job-next'));
     expect(screen.getByTestId('job-step-arrived').props.accessibilityLabel).toBe('Arrived, done');
     expect(parseJobs(await AsyncStorage.getItem(JOBS_STORAGE_KEY))[0].steps?.arrivedAt).toEqual(expect.any(Number));
-    // After Arrived the bottom button says Work and opens the Work tab.
-    expect(within(screen.getByTestId('job-next')).getByText('Work')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('job-next'));
+    // Tapping I'm here switches the page to the Work tab; the bottom button reads Next: inspect.
     expect(screen.getByTestId('job-open-inspection')).toBeTruthy();
+    expect(screen.queryByTestId('job-next')).toBeNull();
   });
 
   it('needs a name or an address before it starts', async () => {
