@@ -100,4 +100,28 @@ describe('setup fixes', () => {
     expect((await planFix(fake(), 'internal')).skip).toMatch(/already has/);
     expect((await planFix(fake({ hiddenType: false }), 'internal')).skip).toMatch(/no internal transfer type/);
   });
+
+  it.each([['fsmequipment', 'group_fsm_equipment', 'Manage Equipments'], ['fsmtags', 'group_fsm_tag', 'Manage Tags']] as const)('turns on %s only after apply, and skips when already on or missing', async (id, field, label) => {
+    let on = false;
+    const calls: { model: string; method: string; args: unknown[] }[] = [];
+    const c = {
+      calls,
+      session: { kind: 'oca' as const, me: 0, apps: {}, name: 'J', uid: 7 } as never,
+      async call(model: string, method: string, args: unknown[]) {
+        calls.push({ model, method, args });
+        if (method === 'fields_get') return { [field]: {} };
+        if (method === 'default_get') return { [field]: on };
+        if (method === 'execute') { on = true; return true; }
+        return 5;
+      },
+    };
+    const plan = await planFix(c, id);
+    expect(plan.writes[0]).toMatch(label);
+    expect(calls.some((x) => x.method === 'create' || x.method === 'execute')).toBe(false);
+    await plan.apply();
+    expect(calls.find((x) => x.method === 'create')?.args).toEqual([{ [field]: true }]);
+    expect((await planFix(c, id)).skip).toMatch(/already on/);
+    c.call = (async (_m: string, method: string) => (method === 'fields_get' ? {} : {})) as never;
+    expect((await planFix(c, id)).skip).toMatch(/no .* switch/);
+  });
 });

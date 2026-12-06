@@ -9,7 +9,7 @@
 import { ensureTruckLocation } from './odooManage';
 import type { CheckClient } from './setupCheck';
 
-export type FixId = 'worker' | 'discounts' | 'pricelists' | 'templates' | 'truck' | 'internal' | 'closerules';
+export type FixId = 'worker' | 'discounts' | 'pricelists' | 'templates' | 'truck' | 'internal' | 'closerules' | 'fsmequipment' | 'fsmtags';
 
 export interface FixPlan {
   /** Plain lines saying exactly what will be written in Odoo. Empty when `skip` is set. */
@@ -37,6 +37,45 @@ const SETTINGS: Record<'discounts' | 'pricelists', { field: string; group: strin
   discounts: { field: 'group_discount_per_so_line', group: 'sale.group_discount_per_so_line', label: 'Discounts' },
   pricelists: { field: 'group_product_pricelist', group: 'product.group_product_pricelist', label: 'Pricelists' },
 };
+
+/**
+ * Field Service's own "Manage ..." switches (Settings > Field Service). Each is an access group that hides a
+ * menu and its fields until it is on. The app reads and writes equipment and tags, so these two are fixable.
+ * Only switches that add an access group are pressed here; the ones that install a module (Manage Agreements,
+ * Recurring, Routes and so on) are never touched by the app.
+ */
+export const FSM_SWITCHES: Record<'fsmequipment' | 'fsmtags', { field: string; label: string; menu: string }> = {
+  fsmequipment: { field: 'group_fsm_equipment', label: 'Manage Equipments', menu: 'Field Service > Configuration > Settings' },
+  fsmtags: { field: 'group_fsm_tag', label: 'Manage Tags', menu: 'Field Service > Configuration > Settings' },
+};
+
+/** Current value of a res.config.settings switch (true/false), or null when this user or Odoo can't say. */
+export async function readSwitch(c: CheckClient, field: string): Promise<boolean | null> {
+  try {
+    const f = (await c.call('res.config.settings', 'fields_get', [], { attributes: ['type'] })) as Record<string, unknown> | null;
+    if (!f || !(field in f)) return null;
+    const d = (await c.call('res.config.settings', 'default_get', [[field]])) as Record<string, unknown> | null;
+    return typeof d?.[field] === 'boolean' ? (d[field] as boolean) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fsmSwitchPlan(c: CheckClient, which: 'fsmequipment' | 'fsmtags'): Promise<FixPlan> {
+  const s = FSM_SWITCHES[which];
+  const now = await readSwitch(c, s.field);
+  if (now === null) return nothing(`This Odoo has no ${s.label} switch the app can press. Turn it on in ${s.menu} by hand.`);
+  if (now) return nothing(`${s.label} is already on.`);
+  return {
+    writes: [`Odoo Settings: turn on ${s.label} (${s.menu}), then Odoo's own Save. Nothing is installed.`],
+    apply: async () => {
+      const id = (await c.call('res.config.settings', 'create', [{ [s.field]: true }])) as number;
+      await c.call('res.config.settings', 'execute', [[id]]);
+      if ((await readSwitch(c, s.field)) !== true) throw new Error(`Odoo did not turn ${s.label} on. Turn it on in ${s.menu} by hand.`);
+      return `${s.label} is on.`;
+    },
+  };
+}
 
 /** True when the signed-in user is an Odoo administrator. */
 export async function isOdooAdmin(c: CheckClient): Promise<boolean> {
@@ -172,5 +211,8 @@ export async function planFix(c: CheckClient, id: FixId): Promise<FixPlan> {
       return internalPlan(c);
     case 'closerules':
       return closeRulesPlan(c);
+    case 'fsmequipment':
+    case 'fsmtags':
+      return fsmSwitchPlan(c, id);
   }
 }
