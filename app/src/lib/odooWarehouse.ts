@@ -311,6 +311,9 @@ export interface TransferResult {
   done: boolean;
 }
 
+/** Odoo hides (archives) the Internal Transfers type until Storage Locations is on, and a plain search skips hidden records. A hidden type still works for a transfer, so look at them too, shown ones first. */
+const ANY_TYPE = { limit: 1, order: 'active desc, id asc', context: { active_test: false } };
+
 /** The internal transfer operation type for the source's warehouse, else any internal one. */
 async function internalType(client: OdooClient, fromId: number): Promise<number> {
   let warehouse: number | undefined;
@@ -322,11 +325,11 @@ async function internalType(client: OdooClient, fromId: number): Promise<number>
   }
   const base: unknown[] = [['code', '=', 'internal']];
   if (warehouse) {
-    const [id] = (await client.call('stock.picking.type', 'search', [[...base, ['warehouse_id', '=', warehouse]]], { limit: 1 })) as number[];
+    const [id] = (await client.call('stock.picking.type', 'search', [[...base, ['warehouse_id', '=', warehouse]]], ANY_TYPE)) as number[];
     if (id) return id;
   }
-  const [id] = (await client.call('stock.picking.type', 'search', [base], { limit: 1 })) as number[];
-  if (!id) throw new Error('Odoo has no internal transfer operation type.');
+  const [id] = (await client.call('stock.picking.type', 'search', [base], ANY_TYPE)) as number[];
+  if (!id) throw new Error('Odoo has no internal transfer operation type, even a hidden one. Open Setup check and tap Fix on "Internal transfers".');
   return id;
 }
 

@@ -62,6 +62,9 @@ async function siteLocation(client: OdooClient, orderId: number): Promise<number
   return customers;
 }
 
+/** A hidden (archived) type still works, so look at them too, shown ones first. */
+const ANY_TYPE = { limit: 1, order: 'active desc, id asc', context: { active_test: false } };
+
 /** The delivery operation type for the truck's warehouse, else any delivery, else any internal transfer. */
 async function pickingType(client: OdooClient, truckLocationId: number): Promise<number> {
   let warehouse: number | undefined;
@@ -74,10 +77,10 @@ async function pickingType(client: OdooClient, truckLocationId: number): Promise
   for (const code of ['outgoing', 'internal']) {
     const base = [['code', '=', code]];
     if (warehouse) {
-      const [id] = (await client.call('stock.picking.type', 'search', [[...base, ['warehouse_id', '=', warehouse]]], { limit: 1 })) as number[];
+      const [id] = (await client.call('stock.picking.type', 'search', [[...base, ['warehouse_id', '=', warehouse]]], ANY_TYPE)) as number[];
       if (id) return id;
     }
-    const [id] = (await client.call('stock.picking.type', 'search', [base], { limit: 1 })) as number[];
+    const [id] = (await client.call('stock.picking.type', 'search', [base], ANY_TYPE)) as number[];
     if (id) return id;
   }
   throw new Error('Odoo has no delivery operation type to record the part with.');

@@ -3,7 +3,7 @@ import { planFix, isOdooAdmin } from '../lib/setupFix';
 type Row = Record<string, unknown>;
 
 /** A pretend Odoo: `state` holds what is set; every call is recorded. */
-function fake(state: { groups?: Record<string, boolean>; persons?: number; templates?: number; trucks?: number; stageFields?: number[] } = {}) {
+function fake(state: { groups?: Record<string, boolean>; persons?: number; templates?: number; trucks?: number; stageFields?: number[]; hiddenType?: boolean } = {}) {
   const calls: { model: string; method: string; args: unknown[] }[] = [];
   const st = { groups: { 'base.group_system': true, ...state.groups } as Record<string, boolean>, persons: state.persons ?? 0, templates: state.templates ?? 0, trucks: state.trucks ?? 0 };
   return {
@@ -23,6 +23,8 @@ function fake(state: { groups?: Record<string, boolean>; persons?: number; templ
       if (model === 'stock.location' && method === 'search_count') return st.trucks;
       if (model === 'stock.location' && method === 'search_read') return (args[0] as unknown[][]).some((d) => d[0] === 'name' && d[2] === 'Stock') ? [{ id: 3, complete_name: 'WH/Stock' }] : [];
       if (model === 'stock.location' && method === 'create') { st.trucks++; return 9; }
+      if (model === 'stock.picking.type' && method === 'search_count') return state.hiddenType === undefined ? 1 : 0;
+      if (model === 'stock.picking.type' && method === 'search') return state.hiddenType ? [11] : [];
       if (model === 'fsm.stage' && method === 'fields_get') return { validate_field_ids: {} };
       if (model === 'fsm.stage' && method === 'search_read') return [{ id: 4, name: 'Completed', validate_field_ids: state.stageFields ?? [] }];
       if (model === 'ir.model.fields') return [{ id: 1, name: 'person_id' }, { id: 2, name: 'date_end' }];
@@ -89,5 +91,13 @@ describe('setup fixes', () => {
     await (await planFix(c, 'closerules')).apply();
     expect(c.calls.find((x) => x.model === 'fsm.stage' && x.method === 'write')?.args).toEqual([[4], { validate_field_ids: [[4, 1], [4, 2]] }]);
     expect((await planFix(fake({ stageFields: [1] }), 'closerules')).skip).toMatch(/already requires/);
+  });
+
+  it('shows a hidden internal transfer type, and skips when one is already shown or none exists', async () => {
+    const c = fake({ hiddenType: true });
+    await (await planFix(c, 'internal')).apply();
+    expect(c.calls.find((x) => x.model === 'stock.picking.type' && x.method === 'write')?.args).toEqual([[11], { active: true }]);
+    expect((await planFix(fake(), 'internal')).skip).toMatch(/already has/);
+    expect((await planFix(fake({ hiddenType: false }), 'internal')).skip).toMatch(/no internal transfer type/);
   });
 });
