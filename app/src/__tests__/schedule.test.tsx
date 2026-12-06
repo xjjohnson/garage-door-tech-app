@@ -97,6 +97,10 @@ describe('schedule screen', () => {
     await settle();
     await fireEvent.press(screen.getByTestId('customer-book'));
     await settle();
+    expect(app.getPathname()).toBe('/new-job');
+    expect(screen.getByTestId('new-job-address').props.value).toBe('1 Oak St');
+    await fireEvent.press(screen.getByTestId('new-job-start'));
+    await settle();
     expect(app.getPathname()).toBe('/schedule');
     const sheet = screen.getByTestId('book-sheet');
     expect(screen.getByTestId('book-address').props.value).toBe('1 Oak St');
