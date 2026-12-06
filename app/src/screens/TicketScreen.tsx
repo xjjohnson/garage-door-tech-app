@@ -10,7 +10,6 @@ import { Business, invoiceLabel, invoiceNo, invoiceStatus, newId, PAY_LABEL, PAY
 import { QrCode } from '../components/QrCode';
 import { awaitingPick, cancelDeclined, EstimateSet, markSignatureSent, openEstimates, pickEstimate, signEstimate } from '../lib/estimates';
 import { sendOrderSignature } from '../lib/odooSales';
-import { sendJobSignature } from '../lib/odooJobs';
 import { signaturePng } from '../lib/signaturePng';
 import { useAttachments } from '../lib/useAttachments';
 import { acceptedLabel, Job, jobName } from '../lib/jobs';
@@ -105,8 +104,6 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
             return;
           }
           setSignError(null);
-          // Also on the job in Odoo, when it has a signature field (best effort).
-          void sendJobSignature(client, job.odooJob, signaturePng(sig));
           const done = (x: Ticket) => (x.id === estId && x.order?.id === orderId ? markSignatureSent(x, sig.id, orderId) : x);
           setEstimates(job.id, (set) => ({ ticket: done(set.ticket), others: set.others.map(done) }));
         } catch (e) {
