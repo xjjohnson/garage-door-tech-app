@@ -47,6 +47,8 @@ interface JobBase extends JobDetails {
   odooOrder?: OdooRef;
   /** The quote signature (its id) already saved on odooOrder in Odoo (since 0.5.44). */
   quoteSignatureSent?: string;
+  /** The work-done signature (its id) already saved on the job in Odoo (since 0.7.6). */
+  workSignatureSent?: string;
   /** The Field Service order (or task) this job is in Odoo (src/lib/odooJobs.ts). */
   odooJob?: OdooJobRef;
   /** Lines typed on the quote by hand ("Opener install", $150), added to every option. */
@@ -229,6 +231,7 @@ export function parseJobs(raw: string | null): Job[] {
       ...(parseInspection(j.inspection) ? { inspection: parseInspection(j.inspection) } : {}),
       ...(parseRef(j.odooOrder) ? { odooOrder: parseRef(j.odooOrder) } : {}),
       ...(typeof j.quoteSignatureSent === 'string' && j.quoteSignatureSent ? { quoteSignatureSent: j.quoteSignatureSent } : {}),
+      ...(typeof j.workSignatureSent === 'string' && j.workSignatureSent ? { workSignatureSent: j.workSignatureSent } : {}),
       ...(parseJobRef(j.odooJob) ? { odooJob: parseJobRef(j.odooJob) } : {}),
       ...(typeof j.sendToOdoo === 'boolean' ? { sendToOdoo: j.sendToOdoo } : {}),
       ...(parseRepairs(j.quoteLines).length ? { quoteLines: parseRepairs(j.quoteLines) } : {}),

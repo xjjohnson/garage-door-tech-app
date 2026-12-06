@@ -17,7 +17,7 @@ export interface SignatureResult {
  * A sheet where the customer signs with a finger, with their name typed above.
  * Strokes are kept as SVG paths, so a signature is a few hundred bytes.
  */
-export function SignatureSheet({ visible, title, agreement, initialName, onSave, onCancel }: { visible: boolean; title: string; agreement: string; initialName: string; onSave: (s: SignatureResult) => void; onCancel: () => void }) {
+export function SignatureSheet({ visible, title, agreement, initialName, onSave, onCancel, skipLabel, onSkip }: { visible: boolean; title: string; agreement: string; initialName: string; onSave: (s: SignatureResult) => void; onCancel: () => void; skipLabel?: string; onSkip?: () => void }) {
   const styles = useStyles();
   const [name, setName] = useState(initialName);
   const [paths, setPaths] = useState<string[]>([]);
@@ -92,6 +92,11 @@ export function SignatureSheet({ visible, title, agreement, initialName, onSave,
               <Text style={[styles.buttonText, styles.primaryText]}>Save signature</Text>
             </Pressable>
           </View>
+          {onSkip ? (
+            <Pressable onPress={onSkip} accessibilityRole="button" testID="signature-skip" style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+              <Text style={styles.buttonText}>{skipLabel ?? 'Skip'}</Text>
+            </Pressable>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>

@@ -66,8 +66,24 @@ describe('Work done without payment', () => {
     await AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify([saved]));
     await renderApp('/job/j1');
     await fireEvent.press(await screen.findByTestId('job-step-work'));
+    // Work done asks for the customer's signature; Skip still closes the job.
+    await fireEvent.press(await screen.findByTestId('signature-skip'));
     const [after] = parseJobs(await AsyncStorage.getItem(JOBS_STORAGE_KEY));
     expect(after.status).toBe('done');
     expect(after.steps?.workDoneAt).toBeGreaterThan(0);
+  });
+
+  it('saves a work-done signature and closes the job when the customer signs', async () => {
+    const j = createJob({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: 'Flash Garage Doors', address: '912 Rockmoor', phone: '', notes: '' }, { title: '' }, 1000, 'j1');
+    await AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify([{ ...j, steps: { onMyWayAt: 1, arrivedAt: 2 } }]));
+    await renderApp('/job/j1');
+    await fireEvent.press(await screen.findByTestId('job-step-work'));
+    const pad = await screen.findByTestId('signature-pad');
+    await fireEvent(pad, 'responderGrant', { nativeEvent: { locationX: 5, locationY: 5 }, touchHistory: { touchBank: [] } });
+    await fireEvent(pad, 'responderMove', { nativeEvent: { locationX: 40, locationY: 30 }, touchHistory: { touchBank: [] } });
+    await fireEvent(pad, 'responderRelease', { nativeEvent: { locationX: 40, locationY: 30 }, touchHistory: { touchBank: [] } });
+    await fireEvent.press(await screen.findByTestId('signature-save'));
+    const [after] = parseJobs(await AsyncStorage.getItem(JOBS_STORAGE_KEY));
+    expect(after.status).toBe('done');
   });
 });

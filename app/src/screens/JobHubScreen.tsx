@@ -26,6 +26,11 @@ import { useInvoices } from '../lib/useInvoices';
 import { houseOf, NoteTarget } from '../lib/odooNotes';
 import { useJobs } from '../lib/useJobs';
 import { useOdoo } from '../lib/useOdoo';
+import { useAttachments } from '../lib/useAttachments';
+import { SignatureSheet } from '../components/SignaturePad';
+import { signatureFor } from '../lib/attachments';
+import { signaturePng } from '../lib/signaturePng';
+import { sendJobSignature } from '../lib/odooJobs';
 import { EtaPicker } from '../components/EtaPicker';
 import { colors, layouts, radius, shadow, touch, type, bw, fs, rad, sz, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
@@ -54,7 +59,9 @@ const open = (url: string | undefined) => url && Linking.openURL(url).catch(() =
  */
 export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => number }) {
   const styles = useStyles();
-  const { jobs, loaded, setStep, setStatus } = useJobs();
+  const { jobs, loaded, setStep, setStatus, setWorkSignatureSent } = useJobs();
+  const attachments = useAttachments();
+  const [signing, setSigning] = useState(false);
   const { invoices, business } = useInvoices();
   const { appointments } = useSchedule();
   const tech = useTech();
@@ -100,7 +107,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
       case 'work':
         // With a ticket, Create invoice there marks the work done and makes the invoice.
         if (job.ticket?.lines.length && !inv) router.push({ pathname: '/ticket/[id]', params: { id: job.id } });
-        else setStep(job.id, 'workDoneAt', now());
+        else askWorkDone();
         return;
       case 'paid':
         if (inv) router.push({ pathname: '/invoice/[id]', params: { id: inv.id } });
@@ -111,6 +118,8 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
 
   // The Work done button always works: the job is done and closed (it leaves Home) even when there is no
   // invoice yet or the customer hasn't paid or approved. The invoice is made later from the Ticket; Paid is its own step.
+  // Tapping Work done asks the customer to sign that the work is done (Skip closes the job without one).
+  const askWorkDone = () => (job.steps?.workDoneAt ? workDone() : setSigning(true));
   const workDone = () => {
     log.info('job', `${job.id} work done`);
     if (!job.steps?.workDoneAt) setStep(job.id, 'workDoneAt', now());
@@ -189,7 +198,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
           return (
             <Pressable
               key={id}
-              onPress={() => (id === 'work' ? workDone() : go(id))}
+              onPress={() => (id === 'work' ? askWorkDone() : go(id))}
               accessibilityRole="button"
               accessibilityLabel={`${label}, ${st.done ? 'done' : isNext ? 'next' : 'not yet'}`}
               testID={`job-step-${id}`}
@@ -285,8 +294,47 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
       {next && next.id === 'onMyWay' ? <Action label="Skip, I'm already here" onPress={() => go('arrived')} testID="job-skip-arrived" /> : null}
 
       </Dock>
+      <SignatureSheet
+        visible={signing}
+        title="Work done"
+        agreement="Work completed to my satisfaction."
+        initialName={job.customer}
+        onCancel={() => setSigning(false)}
+        skipLabel="Skip, customer not here"
+        onSkip={() => {
+          setSigning(false);
+          workDone();
+        }}
+        onSave={(sig) => {
+          attachments.sign({ for: 'work', refId: job.id, ...sig });
+          setSigning(false);
+          workDone();
+        }}
+      />
+      <WorkSignatureSync job={job} onSent={(sigId) => setWorkSignatureSent(job.id, sigId)} />
     </View>
   );
+}
+
+/** Saves the work-done signature on the job in Odoo (its signature picture), once; waits while offline. */
+function WorkSignatureSync({ job, onSent }: { job: Job; onSent: (sigId: string) => void }) {
+  const { client } = useOdoo();
+  const attachments = useAttachments();
+  const sig = signatureFor(attachments, 'work', job.id);
+  const pending = !!client && !!sig && !!job.odooJob && job.workSignatureSent !== sig.id;
+  useEffect(() => {
+    if (!pending || !client || !sig) return;
+    let live = true;
+    sendJobSignature(client, job.odooJob, signaturePng(sig)).then((ok) => {
+      // No signature field in this Odoo: mark it done too, so it isn't tried again on every visit.
+      if (live && (ok || job.odooJob?.model !== 'fsm.order')) onSent(sig.id);
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, sig?.id]);
+  return null;
 }
 
 /** The job's notes in Odoo, and the house's (the Field Service location), which every visit there shares. */
