@@ -43,6 +43,12 @@ export function WarehouseHome({ now }: { now: () => number }) {
   useEffect(() => {
     load();
   }, [load]);
+  // The counts above refresh after a hand over or receipt made elsewhere; read the cards again with them so none is left showing.
+  const counts = `${badges.warehouse.receive}/${badges.warehouse.handOver}/${badges.purchasing.toOrder}`;
+  useEffect(() => {
+    if (data) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counts]);
 
   if (!client) return <Note testID="whome-signin">Sign in to Odoo to see the warehouse.</Note>;
   if (!access.warehouse) return <Note testID="whome-no-access">This home is for the warehouse manager. Ask the owner to add the role in Odoo.</Note>;
