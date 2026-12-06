@@ -143,7 +143,7 @@ export function WarehouseScreen() {
         {places && tab === 'count' ? <Count client={client} places={places} start={countAt} by={client.session.name} /> : null}
         {places && tab === 'move' ? <Move client={client} places={places} /> : null}
         {places && tab === 'stock' ? <StockTable client={client} places={places} onCount={goCount} onMove={() => setTab('move')} onOrder={() => setTab('orders')} /> : null}
-        {tab === 'ready' ? <Ready client={client} places={places ?? []} /> : null}
+        {places && tab === 'ready' ? <Ready client={client} places={places} /> : null}
         {tab === 'orders' && access.purchasing ? <OrdersHub client={client} /> : null}
         {tab === 'receive' ? <Receive client={client} /> : null}
         {tab === 'jobs' ? <PartsOnJobs client={client} /> : null}
@@ -557,7 +557,21 @@ const useStyles = makeStyles(() => ({
 function Ready({ client, places }: { client: OdooClient; places: Place[] }) {
   const styles = useStyles();
   const [rows, setRows] = useState<ReadyOrder[] | null>(null);
-  const load = useCallback(() => readyForTech(client, places).then(setRows, () => setRows([])), [client, places]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(
+    () =>
+      readyForTech(client, places).then(
+        (r) => {
+          setProblem(null);
+          setRows(r);
+        },
+        (e) => {
+          setProblem(e instanceof Error ? e.message : String(e));
+          setRows([]);
+        },
+      ),
+    [client, places],
+  );
   useEffect(() => {
     load();
   }, [load]);
@@ -567,7 +581,8 @@ function Ready({ client, places }: { client: OdooClient; places: Place[] }) {
     <View style={styles.stack} testID="warehouse-ready">
       <Meta>Parts that came in for a job and are waiting at the warehouse.</Meta>
       {!rows ? <Note>Reading Odoo…</Note> : null}
-      {rows && rows.length === 0 ? <Note testID="ready-empty">No job parts are waiting.</Note> : null}
+      {problem ? <Text style={styles.bad} testID="ready-error">{`Couldn't read the waiting parts: ${problem}`}</Text> : null}
+      {rows && rows.length === 0 && !problem ? <Note testID="ready-empty">No job parts are waiting.</Note> : null}
       {(rows ?? []).map((o) => (
         <ReadyCard key={o.poId} client={client} order={o} trucks={trucks} now={now} onDone={load} />
       ))}

@@ -577,12 +577,16 @@ export async function readyForTech(client: OdooClient, places?: Place[]): Promis
   const picks = (await client.call('stock.picking', 'read', [pickIds], { fields: ['state', 'location_dest_id', 'date_done'] })) as Record<string, unknown>[];
   const moves = (await client.call('stock.move', 'search_read', [[['picking_id', 'in', pickIds]]], { fields: ['picking_id', 'product_id', 'quantity', 'product_uom_qty'] })) as Record<string, unknown>[];
   const out: ReadyOrder[] = [];
-  for (const po of pos) {
+  const candidates = pos.filter((po) => {
     const mine = picks.filter((p) => ((po.picking_ids as number[]) ?? []).includes(p.id as number) && p.state !== 'cancel');
-    if (mine.length === 0 || !mine.every((p) => p.state === 'done')) continue;
+    if (mine.length === 0 || !mine.every((p) => p.state === 'done')) return false;
     const dest = m2o(mine[0]!.location_dest_id)?.[0];
-    if (!dest || trucks.has(dest)) continue;
-    if (await handedOver(client, po.id as number)) continue;
+    return !!dest && !trucks.has(dest);
+  });
+  const gone = await Promise.all(candidates.map((po) => handedOver(client, po.id as number)));
+  for (const po of candidates.filter((_, i) => !gone[i])) {
+    const mine = picks.filter((p) => ((po.picking_ids as number[]) ?? []).includes(p.id as number) && p.state !== 'cancel');
+    const dest = m2o(mine[0]!.location_dest_id)?.[0] as number;
     const ids = mine.map((p) => p.id);
     const origin = str(po.origin);
     out.push({

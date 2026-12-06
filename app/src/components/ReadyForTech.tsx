@@ -33,7 +33,7 @@ export function waitText(at: number | undefined, now: number): { text: string; l
 export function ReadyCard({ client, order, trucks, now, onDone }: { client: OdooClient; order: ReadyOrder; trucks: Place[]; now: number; onDone: () => void }) {
   const styles = useStyles();
   const guess = useMemo(() => truckForTech(order.tech, trucks), [order.tech, trucks]);
-  const [pick, setPick] = useState<number>(guess?.id ?? 0);
+  const [pick, setPick] = useState<number>(guess?.id ?? (trucks.length === 1 ? trucks[0]!.id : 0));
   const { busy, msg, run } = useRun();
   const truck = trucks.find((t) => t.id === pick);
   const wait = waitText(order.at, now);
@@ -50,7 +50,7 @@ export function ReadyCard({ client, order, trucks, now, onDone }: { client: Odoo
       <TitleRow title={order.lines.map((l) => `${l.qty} × ${l.name}`).slice(0, 2).join(', ') + (order.lines.length > 2 ? `, +${order.lines.length - 2} more` : '')} pill={wait.text} tone={wait.late ? 'warn' : 'ok'} />
       <Meta>{[order.job ? `Job ${order.job}` : '', order.tech].filter(Boolean).join(' · ') || order.name}</Meta>
       <Meta>{`Came in on ${order.name}${order.vendor ? ` from ${order.vendor}` : ''}`}</Meta>
-      {!guess && trucks.length > 0 ? <ChipRow scroll options={trucks.map((t) => ({ label: t.name, value: t.id }))} value={pick} onChange={setPick} testID={`ready-truck-${order.poId}`} compact /> : null}
+      {!guess && trucks.length > 1 ? <ChipRow scroll options={trucks.map((t) => ({ label: t.name, value: t.id }))} value={pick} onChange={setPick} testID={`ready-truck-${order.poId}`} compact /> : null}
       <Message msg={msg} testID={`ready-message-${order.poId}`} />
       <View style={styles.gap}>
         <Action primary label={busy === 'hand' ? 'Moving…' : truck ? `Hand to ${truck.name}` : 'Pick a truck'} disabled={!truck || busy !== null} onPress={go} testID={`ready-hand-${order.poId}`} />
