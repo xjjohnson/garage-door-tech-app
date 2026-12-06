@@ -94,6 +94,20 @@ describe('terms and conditions', () => {
   });
 });
 
+describe('invoice to Field Service order link', () => {
+  const line = [{ label: 'Part', cents: 1000, taxable: true }];
+  it('writes the invoice product lines on the job order', async () => {
+    const f = fake((c) => (c.model === 'fsm.order' && c.method === 'fields_get' ? { invoice_lines: {} } : c.model === 'account.move.line' ? [11, 12] : c.method === 'create' ? 3 : c.method === 'search_read' ? [] : [{}]));
+    await sendInvoice(f.client, 5, line, {}, '', undefined, undefined, undefined, 99).catch(() => undefined);
+    expect(f.calls.find((c) => c.model === 'fsm.order' && c.method === 'write')!.args).toEqual([[99], { invoice_lines: [[4, 11], [4, 12]] }]);
+  });
+  it('skips quietly when Field Service Accounting is missing', async () => {
+    const f = fake((c) => (c.model === 'fsm.order' && c.method === 'fields_get' ? {} : c.method === 'create' ? 3 : c.method === 'search_read' ? [] : [{}]));
+    await sendInvoice(f.client, 5, line, {}, '', undefined, undefined, undefined, 99).catch(() => undefined);
+    expect(f.calls.some((c) => c.model === 'fsm.order' && c.method === 'write')).toBe(false);
+  });
+});
+
 describe('warranty per part', () => {
   const DAY = 86_400_000;
   const created = new Date(2026, 10, 17, 12).getTime();
