@@ -148,9 +148,9 @@ describe('Odoo setup check', () => {
   });
 
   it('is all green when everything is there', async () => {
-    const r = await runSetupCheck(fake({ uid: 2 }, { 'res.users': true, 'sale.order.template': 3, 'stock.location': 2, 'ir.mail_server': 1, 'fsm.recurring': { location_id: {} }, agreement: { partner_id: {} }, 'survey.survey': {}, 'hr.attendance': {}, 'hr.leave': {}, 'mail.activity': {}, 'fsm.order': { sale_id: {} }, 'mail.tracking.email': { mail_message_id: {} }, 'fsm.equipment': { warranty_end_date: { type: 'date' }, fs_crew_labor_end: { type: 'date' } }, 'fsm.vehicle': { inventory_location_id: {} }, 'purchase.order': {}, 'stock.move.line': {}, 'product.pricelist.item': {} }));
+    const r = await runSetupCheck(fake({ uid: 2 }, { 'res.users': true, 'sale.order.template': 3, 'stock.location': 2, 'ir.mail_server': 1, 'fsm.recurring': { location_id: {} }, agreement: { partner_id: {} }, 'survey.survey': {}, 'hr.attendance': {}, 'hr.leave': {}, 'mail.activity': {}, 'fsm.order': { sale_id: {}, invoice_ids: {} }, 'stock.picking': { fsm_order_id: {} }, 'mail.tracking.email': { mail_message_id: {} }, 'fsm.equipment': { warranty_end_date: { type: 'date' }, fs_crew_labor_end: { type: 'date' }, lot_id: {}, product_id: {} }, 'fsm.vehicle': { inventory_location_id: {} }, 'purchase.order': {}, 'stock.move.line': {}, 'product.pricelist.item': {} }));
     expect(r.map((x) => [x.id, x.state])).toEqual([
-      ['signin', 'ok'], ['addon', 'info'], ['fsm', 'ok'], ['worker', 'ok'], ['sales', 'ok'], ['discounts', 'ok'], ['templates', 'ok'], ['invoicing', 'ok'], ['recurring', 'ok'], ['agreements', 'ok'], ['closerules', 'info'], ['planproducts', 'info'], ['routes', 'info'], ['surveys', 'ok'], ['equipment', 'ok'], ['warranty', 'ok'], ['laborend', 'ok'], ['vehiclelink', 'ok'], ['attendance', 'ok'], ['timeoff', 'ok'], ['dispatcher', 'ok'], ['officerole', 'ok'], ['salesrole', 'ok'], ['activities', 'ok'], ['mailtracking', 'ok'], ['fsmsale', 'ok'], ['truck', 'ok'], ['purchase', 'ok'], ['warehouse', 'ok'], ['pricelists', 'ok'], ['email', 'ok'],
+      ['signin', 'ok'], ['addon', 'info'], ['fsm', 'ok'], ['worker', 'ok'], ['sales', 'ok'], ['discounts', 'ok'], ['templates', 'ok'], ['invoicing', 'ok'], ['recurring', 'ok'], ['agreements', 'ok'], ['closerules', 'info'], ['planproducts', 'info'], ['routes', 'info'], ['fsmaccount', 'ok'], ['fsmstock', 'ok'], ['vehicle', 'ok'], ['surveys', 'ok'], ['equipment', 'ok'], ['equipmentstock', 'ok'], ['warranty', 'ok'], ['laborend', 'ok'], ['vehiclelink', 'ok'], ['attendance', 'ok'], ['timeoff', 'ok'], ['dispatcher', 'ok'], ['officerole', 'ok'], ['salesrole', 'ok'], ['activities', 'ok'], ['mailtracking', 'ok'], ['fsmsale', 'ok'], ['truck', 'ok'], ['purchase', 'ok'], ['warehouse', 'ok'], ['pricelists', 'ok'], ['email', 'ok'],
     ]);
     expect(setupSummary(r)).toBe('Odoo is ready for this version.');
   });
@@ -188,7 +188,7 @@ describe('Odoo setup check', () => {
     expect(by.fsmsale.fix).toMatch(/Field Service Sale/);
     expect(by.discounts.state).toBe('warn');
     expect(by.pricelists.fix).toMatch(/Pricelists/);
-    expect(setupSummary(r)).toBe('2 missing, 19 to look at.');
+    expect(setupSummary(r)).toBe('2 missing, 22 to look at.');
   });
 
   it('warns when Odoo Sales has Discounts turned off', async () => {
