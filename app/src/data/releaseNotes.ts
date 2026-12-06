@@ -15,6 +15,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.8',
+    title: 'Fix buttons on the Setup check',
+    changes: [
+      'Setup check rows the app can fix safely now have a Fix button (Odoo administrators only). It shows exactly what it will write, asks first, then checks again.',
+      'Fixes: tick Is a FS Worker on your own contact, turn on Discounts and Pricelists, make three empty Opener Good/Better/Best quotation templates, make a Truck 1 stock location, set the Completed stage required fields (Worker, Location, Actual Start, Actual End).',
+      'Setup check now asks Odoo about the FS Crew add-on again each time, so a stale "not turned on" answer cannot show.',
+    ],
+    test: ['Tools > Setup check as the Odoo admin: tap Fix on one row, read the list, press Do it, see the row turn green.', 'Sign in as a tech: no Fix buttons show.'],
+  },
+  {
     release: '0.6.69',
     title: 'Today is now Home',
     changes: ['The Week / Today / Map switch on the Home screen now says Week / Home / Map. Nothing else changed.'],
