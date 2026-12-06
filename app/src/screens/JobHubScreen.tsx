@@ -284,6 +284,8 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
 
         </>
       ) : null}
+      {/* Inspection is only the Inspection row on the Work tab, never a bottom button. */}
+      {next?.id === 'inspect' ? null : (
       <Dock>
       {next ? (
         <Action label={nextLabel(next.id, job, !!inv)} primary onPress={() => go(next.id)} testID="job-next" />
@@ -295,6 +297,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
       {next && next.id === 'onMyWay' ? <Action label="Skip, I'm already here" onPress={() => go('arrived')} testID="job-skip-arrived" /> : null}
 
       </Dock>
+      )}
       <SignatureSheet
         visible={signing}
         title="Work done"
