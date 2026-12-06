@@ -3,7 +3,8 @@
  * marked found or missing with how to fix it. It only reads; nothing in Odoo
  * is changed. Kept free of React so it can be tested with a fake Odoo.
  */
-import { addonInfo, addonLine } from './addonStatus';
+import { addonInfo, addonLine, refreshAddon } from './addonStatus';
+import type { FixId } from './setupFix';
 import type { OdooSession } from './odoo';
 import { recurringSupport } from './odooRecurring';
 import { warrantyFieldsIn } from './odooEquipment';
@@ -21,6 +22,8 @@ export interface CheckResult {
   detail: string;
   /** How to fix it, when it isn't ok. */
   fix?: string;
+  /** Set when an administrator can fix this row with one tap (see setupFix.ts). */
+  fixId?: FixId;
 }
 
 /** Just enough of OdooClient for the checks, so tests can pass a fake. */
@@ -70,6 +73,8 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
   const out: CheckResult[] = [{ id: 'signin', label: 'Signed in to Odoo', state: 'ok', detail: `As ${s.name || 'you'}.` }];
 
   // The optional FS Crew add-on: informational when it isn't there; a warning when it and the app don't fit.
+  // Ask again now, so a stale answer from before the add-on was turned on (or another database) can't show here.
+  await refreshAddon(c).catch(() => undefined);
   const addon = addonInfo();
   const line = addonLine(addon);
   out.push({
@@ -92,7 +97,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
     out.push(
       s.me > 0
         ? { id: 'worker', label: 'You are a Field Service worker', state: 'ok', detail: 'Jobs can be given to you.' }
-        : { id: 'worker', label: 'You are a Field Service worker', state: 'missing', detail: 'Your user has no worker record.', fix: 'Open your own contact (Settings > Users > you > Contact), tick "Is a FS Worker" on its Field Service tab, then sign in again.' },
+        : { id: 'worker', label: 'You are a Field Service worker', state: 'missing', detail: 'Your user has no worker record.', fix: 'Open your own contact (Settings > Users > you > Contact), tick "Is a FS Worker" on its Field Service tab, then sign in again.', fixId: 'worker' },
     );
   }
 
@@ -109,7 +114,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
       discounts === true
         ? { id: 'discounts', label: 'Discounts on quotations', state: 'ok', detail: 'Line discounts are turned on.' }
         : discounts === false
-          ? { id: 'discounts', label: 'Discounts on quotations', state: 'warn', detail: 'Discounts are turned off in Odoo Sales.', fix: 'Sales > Configuration > Settings > Pricing > turn on Discounts. Quick discounts still save, but Odoo will not show the Disc.% column until it is on.' }
+          ? { id: 'discounts', label: 'Discounts on quotations', state: 'warn', detail: 'Discounts are turned off in Odoo Sales.', fix: 'Sales > Configuration > Settings > Pricing > turn on Discounts. Quick discounts still save, but Odoo will not show the Disc.% column until it is on.', fixId: 'discounts' }
           : { id: 'discounts', label: 'Discounts on quotations', state: 'warn', detail: "Can't check the Discounts setting.", fix: 'In Odoo, Sales > Configuration > Settings > Pricing, make sure Discounts is on.' },
     );
     const n = await count(c, 'sale.order.template', [['active', '=', true]]);
@@ -118,7 +123,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
         ? { id: 'templates', label: 'Quotation templates', state: 'missing', detail: 'Templates are turned off.', fix: 'Sales > Configuration > Settings > turn on Quotation Templates.' }
         : n > 0
           ? { id: 'templates', label: 'Quotation templates', state: 'ok', detail: `${plural(n, 'template')}.` }
-          : { id: 'templates', label: 'Quotation templates', state: 'warn', detail: 'None yet.', fix: 'Sales > Configuration > Quotation Templates. The good/better/best quotes are built from these.' },
+          : { id: 'templates', label: 'Quotation templates', state: 'warn', detail: 'None yet.', fix: 'Sales > Configuration > Quotation Templates. The good/better/best quotes are built from these.', fixId: 'templates' },
     );
   }
 
@@ -238,7 +243,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
       ? { id: 'truck', label: 'Truck stock', state: 'warn', detail: 'Inventory not found.', fix: 'Install Inventory to track what is on each truck (needed in a later version).' }
       : trucks > 0
         ? { id: 'truck', label: 'Truck stock', state: 'ok', detail: `${plural(trucks, 'truck location')}.` }
-        : { id: 'truck', label: 'Truck stock', state: 'warn', detail: 'No location named "Truck".', fix: 'Inventory > Configuration > Locations > New, named like "Truck 1" (turn on Storage Locations first).' },
+        : { id: 'truck', label: 'Truck stock', state: 'warn', detail: 'No location named "Truck".', fix: 'Inventory > Configuration > Locations > New, named like "Truck 1" (turn on Storage Locations first).', fixId: 'truck' },
   );
 
   // The warehouse and purchasing areas: the Odoo pieces they use. Only reads; nothing is turned on for you.
@@ -252,7 +257,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
       : { id: 'warehouse', label: 'Warehouse (counts and transfers)', state: 'warn', detail: 'Inventory not readable.', fix: 'In Odoo, Apps > install Inventory, and give the warehouse manager the Inventory Administrator access (Settings > Users).' },
     pricelists && pricelistGroup !== false
       ? { id: 'pricelists', label: 'Pricelists', state: 'ok', detail: 'Pricelists are on.' }
-      : { id: 'pricelists', label: 'Pricelists', state: 'warn', detail: 'Pricelists are off in Odoo Sales.', fix: 'Sales > Configuration > Settings > Pricing > turn on Pricelists. The app does not change this. Management > Pricelists needs it.' },
+      : { id: 'pricelists', label: 'Pricelists', state: 'warn', detail: 'Pricelists are off in Odoo Sales.', fix: 'Sales > Configuration > Settings > Pricing > turn on Pricelists. The app does not change this. Management > Pricelists needs it.', fixId: 'pricelists' },
   );
 
   const mail = await count(c, 'ir.mail_server');
@@ -301,7 +306,7 @@ async function ocaExtras(c: CheckClient): Promise<CheckResult[]> {
     rules === null
       ? { id: 'closerules', label: 'Required fields to close a job', state: 'info', detail: 'Optional. Field Service Stage Validation (fieldservice_stage_validation) not found, so Close job has no required fields.', fix: 'In Odoo, install it, then Field Service > Configuration > Stages > the Completed stage > Fields to Validate.' }
       : rules.fields.length === 0
-        ? { id: 'closerules', label: 'Required fields to close a job', state: 'info', detail: 'Stage Validation is installed, but the Completed stage requires nothing yet.', fix: 'Field Service > Configuration > Stages > the Completed stage > Fields to Validate. Pick only fields the phone fills (worker, location, actual start and end).' }
+        ? { id: 'closerules', label: 'Required fields to close a job', state: 'info', detail: 'Stage Validation is installed, but the Completed stage requires nothing yet.', fix: 'Field Service > Configuration > Stages > the Completed stage > Fields to Validate. Pick only fields the phone fills (worker, location, actual start and end).', fixId: 'closerules' }
         : { id: 'closerules', label: 'Required fields to close a job', state: 'ok', detail: `Odoo requires: ${rules.fields.map((f) => f.label).join(', ')}.` },
   );
   const sells = await saleRecurringOn(c as never);
