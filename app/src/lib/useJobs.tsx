@@ -31,6 +31,7 @@ interface JobsApi {
   setOdooOrder: (id: string, order: OdooRef) => void;
   /** Notes that the quote signature (its id) is saved on the job's sales order in Odoo. */
   setQuoteSignatureSent: (id: string, signatureId: string) => void;
+  setWorkSignatureSent: (id: string, signatureId: string) => void;
   setOdooJob: (id: string, ref: OdooJobRef) => void;
   /** Picks older jobs to send to Odoo (true) or keep on the phone (false). Not counted as a change to the job. */
   setSendToOdoo: (picks: Record<string, boolean>) => void;
@@ -190,6 +191,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   const setOdooOrder = useCallback<JobsApi['setOdooOrder']>((id, odooOrder) => change((prev) => prev.map((j) => (j.id === id ? { ...j, odooOrder } : j))), [change]);
   const setQuoteSignatureSent = useCallback<JobsApi['setQuoteSignatureSent']>((id, quoteSignatureSent) => change((prev) => prev.map((j) => (j.id === id ? { ...j, quoteSignatureSent } : j))), [change]);
 
+  const setWorkSignatureSent = useCallback<JobsApi['setWorkSignatureSent']>((id, workSignatureSent) => change((prev) => prev.map((j) => (j.id === id ? { ...j, workSignatureSent } : j))), [change]);
   const setStep = useCallback<JobsApi['setStep']>(
     (id, step, at) =>
       change((prev) =>
@@ -226,8 +228,8 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(
-    () => ({ jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent }),
-    [jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent],
+    () => ({ jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setWorkSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent }),
+    [jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setWorkSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent],
   );
   return <JobsContext.Provider value={api}>{children}</JobsContext.Provider>;
 }

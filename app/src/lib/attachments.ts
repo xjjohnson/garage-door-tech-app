@@ -23,12 +23,12 @@ export interface JobPhoto {
   odooId?: number;
 }
 
-export type SignedFor = 'quote' | 'invoice' | 'inspection';
+export type SignedFor = 'quote' | 'invoice' | 'inspection' | 'work';
 
 export interface Signature {
   id: string;
   for: SignedFor;
-  /** The job id for a quote, the invoice id for an invoice. */
+  /** The job id for a quote, an inspection or work done; the invoice id for an invoice. */
   refId: string;
   /** Who signed, as typed. */
   name: string;
@@ -97,7 +97,7 @@ export function parseAttachments(raw: string | null | unknown): Attachments {
   });
   const signatures = (Array.isArray(d.signatures) ? d.signatures : []).flatMap((x): Signature[] => {
     const s = (x ?? {}) as Record<string, unknown>;
-    if (typeof s.id !== 'string' || typeof s.refId !== 'string' || (s.for !== 'quote' && s.for !== 'invoice' && s.for !== 'inspection') || !Array.isArray(s.paths)) return [];
+    if (typeof s.id !== 'string' || typeof s.refId !== 'string' || (s.for !== 'quote' && s.for !== 'invoice' && s.for !== 'inspection' && s.for !== 'work') || !Array.isArray(s.paths)) return [];
     const paths = s.paths.filter((p): p is string => typeof p === 'string' && p !== '');
     if (paths.length === 0) return [];
     return [{ id: s.id, for: s.for, refId: s.refId, name: s0(s.name), paths, w: n0(s.w) || 300, h: n0(s.h) || 150, at: n0(s.at) }];
