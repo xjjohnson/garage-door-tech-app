@@ -99,7 +99,9 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
         setStep(job.id, 'arrivedAt', now());
         return;
       case 'inspect':
-        router.push({ pathname: '/inspection/[id]', params: { id: job.id } });
+        // Right after Arrived the bottom button reads Work and opens the Work tab; from there it starts the inspection.
+        if (tab !== 'work') setTab('work');
+        else router.push({ pathname: '/inspection/[id]', params: { id: job.id } });
         return;
       case 'quote':
         router.push({ pathname: '/ticket/[id]', params: { id: job.id } });
@@ -285,7 +287,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
       ) : null}
       <Dock>
       {next ? (
-        <Action label={nextLabel(next.id, job, !!inv)} primary onPress={() => go(next.id)} testID="job-next" />
+        <Action label={nextLabel(next.id, job, !!inv, tab)} primary onPress={() => go(next.id)} testID="job-next" />
       ) : (
         <Text style={styles.done} testID="job-finished">
           Job finished and paid.
@@ -366,14 +368,14 @@ function ticketDetail(job: Job): string {
   return `${est}${sg}${t.lines.length === 1 ? '1 item' : `${t.lines.length} items`} · ${formatMoney(shown)}${currentTotals(t) ? '' : ' before tax'}`;
 }
 
-function nextLabel(step: StepId, job: Job, hasInvoice: boolean): string {
+function nextLabel(step: StepId, job: Job, hasInvoice: boolean, tab: Tab): string {
   switch (step) {
     case 'onMyWay':
       return job.phone ? 'On my way (text them)' : 'On my way';
     case 'arrived':
       return "I'm here";
     case 'inspect':
-      return 'Next: inspect';
+      return tab === 'work' ? 'Next: inspect' : 'Work';
     case 'quote':
       return 'Next: build the ticket';
     case 'work':
