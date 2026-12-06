@@ -175,6 +175,10 @@ describe('vehicle on the order', () => {
     expect(await vehicleVals(fake(() => [12, 13], { fields: f }).client, 7)).toEqual({});
     expect(await vehicleVals(fake(() => [], { fields: f }).client, 7)).toEqual({});
     expect(await vehicleVals(fake(() => [12], { fields: [] }).client, 7)).toEqual({});
+    // No default vehicle and no driver set: the one vehicle named for the tech.
+    const named = (hits: number[]) => fake((c) => (c.model === 'fsm.person' ? [{ name: 'Administrator' }] : c.args[0] && JSON.stringify(c.args[0]).includes('ilike') ? hits : []), { fields: f }).client;
+    expect(await vehicleVals(named([21]), 7)).toEqual({ vehicle_id: 21 });
+    expect(await vehicleVals(named([21, 22]), 7)).toEqual({});
     expect(await vehicleVals(fake(() => [12], { fields: f }).client, undefined)).toEqual({});
   });
 });
