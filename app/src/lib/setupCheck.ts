@@ -4,6 +4,7 @@
  * is changed. Kept free of React so it can be tested with a fake Odoo.
  */
 import { addonInfo, addonLine, refreshAddon } from './addonStatus';
+import { FSM_SWITCHES, readSwitch } from './setupFix';
 import type { FixId } from './setupFix';
 import type { OdooSession } from './odoo';
 import { recurringSupport } from './odooRecurring';
@@ -143,6 +144,7 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
         ? { id: 'agreements', label: 'Service agreements', state: 'ok', detail: 'Agreements found.' }
         : { id: 'agreements', label: 'Service agreements', state: 'warn', detail: 'Agreement app not found.', fix: 'In Odoo, Apps > install Agreement (agreement, from OCA/agreement 19.0, not OCA/contract) for service agreements.' },
     );
+    out.push(...(await fsmSwitchRows(c)));
     out.push(...(await ocaExtras(c)));
     out.push(...(await ocaCore(c)));
   }
@@ -304,6 +306,29 @@ async function ocaCore(c: CheckClient): Promise<CheckResult[]> {
       ? { id: 'vehicle', label: 'Vehicles (trucks)', state: 'ok', detail: 'Field Service Vehicle found.' }
       : { id: 'vehicle', label: 'Vehicles (trucks)', state: 'info', detail: 'Optional. Field Service Vehicle (fieldservice_vehicle) not found, so the app finds a truck by its stock location name. The FS Crew Field Service link also needs it.', fix: 'In Odoo, Apps > install Field Service Vehicle (fieldservice_vehicle).' },
   ];
+}
+
+/**
+ * Field Service's "Manage ..." access switches the phone depends on: Equipments (warranty, doors and openers)
+ * and Tags (job tags). Off hides the menu and fields in Odoo, so the phone's data would be invisible there.
+ * Other Field Service switches (Teams, Categories, Skills, Sub-Statuses, Sizes, Territories, CRM, Projects,
+ * Fleet, Timeline, Check inventory, and so on) are not used by the phone and are left alone.
+ * Silent when this user can't read Odoo's settings (not an admin); nothing is turned on here.
+ */
+async function fsmSwitchRows(c: CheckClient): Promise<CheckResult[]> {
+  const rows: CheckResult[] = [];
+  for (const id of ['fsmequipment', 'fsmtags'] as const) {
+    const sw = FSM_SWITCHES[id];
+    const on = await readSwitch(c, sw.field);
+    if (on === null) continue;
+    const why = id === 'fsmequipment' ? 'Doors, openers and warranty are saved as Field Service equipment, which Odoo hides until this is on.' : 'Job tags the phone shows and saves are Field Service tags, which Odoo hides until this is on.';
+    rows.push(
+      on
+        ? { id: id, label: sw.label, state: 'ok', detail: `${sw.label} is on in Odoo.` }
+        : { id: id, label: sw.label, state: 'warn', detail: `${sw.label} is off in Odoo Field Service settings. ${why}`, fix: `${sw.menu} > ${sw.label}. An administrator can press Fix here; nothing is installed.`, fixId: id },
+    );
+  }
+  return rows;
 }
 
 /**

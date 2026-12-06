@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.15',
+    title: 'Setup check: Manage Equipments and Manage Tags',
+    changes: ['Setup check now looks at the Field Service switches Manage Equipments and Manage Tags, which hide the equipment and job-tag screens in Odoo while off. An Odoo administrator gets a Fix button that shows what it will do, then turns the switch on only after a tap. Nothing is installed and no old data is sent.'],
+    test: ['Tools > Setup check as admin: a Manage Equipments or Manage Tags row shows Fix when off; tap, read the plan, confirm. Run Setup check again: the row is OK.'],
+  },
+  {
     release: '0.7.12',
     title: 'Ready for a tech clears and loads',
     changes: ['Warehouse Home reads its cards again when the counts change, so a part you already handed to a truck no longer stays under Do now. With one truck, the card just says Hand to that truck instead of showing a truck button that looks like a choice. Ready for a tech no longer reloads in a loop while Odoo is still answering, checks the hand-over notes together, and shows a clear message if Odoo refuses.'],
