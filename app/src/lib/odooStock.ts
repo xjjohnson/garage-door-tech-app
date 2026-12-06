@@ -98,8 +98,29 @@ export function truckFor(trucks: TruckLink[], userName: string): TruckLink | nul
   return trucks.length === 1 ? trucks[0] : null;
 }
 
-/** The signed-in tech's truck in Odoo, or null with the choices when it can't tell. */
+/**
+ * The truck whose Field Service Vehicle lists this tech as driver and has a
+ * stock location linked (fsm.vehicle.inventory_location_id, from the FS Crew
+ * add-on). Null when this Odoo has no such link, or nothing is linked for them.
+ */
+export async function linkedTruck(client: OdooClient): Promise<TruckLink | null> {
+  const me = client.session.kind === 'oca' ? client.session.me : 0;
+  if (!me) return null;
+  try {
+    const rows = (await client.call('fsm.vehicle', 'search_read', [[['person_id', '=', me], ['inventory_location_id', '!=', false]]], { fields: ['inventory_location_id'], limit: 2 })) as Record<string, unknown>[];
+    if (rows.length !== 1) return null;
+    const loc = many2one(rows[0].inventory_location_id);
+    return loc ? { locationId: loc[0], name: String(loc[1]), syncedAt: 0 } : null;
+  } catch {
+    // No fsm.vehicle or no link field here: the name match below still works.
+    return null;
+  }
+}
+
+/** The signed-in tech's truck in Odoo: their vehicle's linked stock location first, else matched by name; null with the choices when it can't tell. */
 export async function myTruck(client: OdooClient): Promise<TruckLink | null> {
+  const linked = await linkedTruck(client);
+  if (linked) return { ...linked, uid: client.session.uid };
   const t = truckFor(await listTrucks(client), client.session.name);
   return t ? { ...t, uid: client.session.uid } : null;
 }

@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.7.10',
+    title: 'Truck found by the vehicle link',
+    changes: ['If your Odoo vehicle (with you as driver) has a Stock location set by the FS Crew add-on, Truck stock uses that location. If not, it finds your truck by name like before.'],
+    test: ['In Odoo, set your vehicle driver and Stock location, then open Truck stock: it uses that location. Clear it: it falls back to "Truck - <your name>".'],
+  },
+  {
     release: '0.7.9',
     title: 'Truck stock fix names the truck after you',
     changes: ['The Setup check Truck stock Fix now makes "Truck - <your name>" (from your Odoo profile) instead of "Truck 1", so the app finds your truck by itself.'],
