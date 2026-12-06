@@ -219,6 +219,23 @@ export async function partnerFor(c: Pick<OdooClient, 'partners' | 'createPartner
   return match ? match.id : c.createPartner(f);
 }
 
+/**
+ * Saves the customer's signature on the job itself (the Field Service order's own signature picture), so Odoo's
+ * job screen shows it and "require a signature to complete" is satisfied. Best effort: nothing happens for a
+ * task fallback, or an Odoo whose orders have no such field, and a failure never blocks the quote signature.
+ */
+export async function sendJobSignature(c: Pick<OdooClient, 'call'>, ref: Pick<OdooJobRef, 'model' | 'id'> | undefined, png: string): Promise<boolean> {
+  if (!ref || ref.model !== 'fsm.order' || !png) return false;
+  try {
+    const fields = (await c.call('fsm.order', 'fields_get', [['signature']], { attributes: ['type'] })) as Record<string, unknown>;
+    if (!fields || !('signature' in fields)) return false;
+    await c.call('fsm.order', 'write', [[ref.id], { signature: png }]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Sends a changed visit time to the Odoo job. */
 export async function writeVisit(c: Client, ref: OdooJobRef, visit: Pick<Appointment, 'start' | 'minutes' | 'windowMinutes' | 'techId'>): Promise<void> {
   const vals = visitVals(c, visit);

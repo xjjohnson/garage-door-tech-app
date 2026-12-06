@@ -14,6 +14,7 @@ import { beforeAfterReportHtml, inspectionReportHtml } from '../lib/reportFiles'
 import { useAttachments } from '../lib/useAttachments';
 import { Job } from '../lib/jobs';
 import { OdooClient, OdooError } from '../lib/odoo';
+import { sendJobSignature } from '../lib/odooJobs';
 import { confirmOrderFor, DELETED_IN_ODOO, InvoiceGone, OdooInvoiceState, odooPaymentLabel, OdooRef, orderRef, readInvoice, sendInvoice, sendOrder, sendOrderSignature, sendPayments, sendSignature, voidInvoice, voidNote } from '../lib/odooSales';
 import { signaturePng } from '../lib/signaturePng';
 import { formatMoney, TIER_LABEL } from '../lib/prices';
@@ -66,7 +67,11 @@ export function OdooQuoteSend({ job, option, signature }: { job: Job; option: Qu
     sendOrderSignature(client, order.id, { name: signature.name, at: signature.at, png: signaturePng(signature) })
       .then((ok) => {
         if (!live) return;
-        if (ok) setQuoteSignatureSent(job.id, signature.id);
+        if (ok) {
+          setQuoteSignatureSent(job.id, signature.id);
+          // Also on the job in Odoo, when it has a signature field (best effort).
+          void sendJobSignature(client, job.odooJob, signaturePng(signature));
+        }
         else setNoField(true);
       })
       .catch((e) => live && setError(`Couldn't save the signature in Odoo: ${message(e)}`));
@@ -131,6 +136,8 @@ export function useInvoiceOdoo(now: () => number = Date.now) {
     if (!s || state.signatureSent === s.id || !media?.pdfBase64) return state;
     const pdf = await media.pdfBase64(signedPageHtml(invoice, state.name, business, s));
     await sendSignature(c, state.id, pdfName(`Signed ${state.name}`, invoice.billTo), pdf, `Signed by ${s.name || 'the customer'} on ${formatJobDate(s.at)}: work completed to their satisfaction.`);
+    // The work-done signature also goes on the job in Odoo (its signature picture), best effort.
+    await sendJobSignature(c, jobs.find((j) => j.id === invoice.jobId)?.odooJob, signaturePng(s));
     return { ...state, signatureSent: s.id };
   };
 
