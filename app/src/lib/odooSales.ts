@@ -313,6 +313,11 @@ export async function sendPayments(client: OdooClient, invoiceId: number, paymen
       sent.push(p.id);
       continue;
     }
+    // Odoo already shows the invoice paid in full (paid in Odoo, or an earlier send): nothing is left to register, so it counts as sent.
+    if (await invoiceSettled(client, invoiceId)) {
+      sent.push(p.id);
+      continue;
+    }
     journals ??= (await client.call('account.journal', 'search_read', [[['type', 'in', ['bank', 'cash']]]], { fields: ['name', 'type'], order: 'id asc', limit: 50 })) as { id: number; name: string; type: string }[];
     const journal = pickJournal(journals ?? [], p.method);
     if (!journal) throw new Error('Odoo has no bank or cash journal to record payments in.');
@@ -324,10 +329,25 @@ export async function sendPayments(client: OdooClient, invoiceId: number, paymen
       [{ amount: p.amount / 100, payment_date: localDay(p.at), journal_id: journal, communication: memo }],
       { context },
     )) as number;
-    await client.call('account.payment.register', 'action_create_payments', [[wizard]], { context });
+    try {
+      await client.call('account.payment.register', 'action_create_payments', [[wizard]], { context });
+    } catch (e) {
+      // Odoo refuses when the invoice got paid between the check above and now: same as settled.
+      if (!/nothing left to pay|no payment registration is necessary/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    }
     sent.push(p.id);
   }
   return sent;
+}
+
+/** Whether Odoo says the invoice has nothing left to pay. When Odoo can't say, it counts as not settled. */
+async function invoiceSettled(client: Pick<OdooClient, 'call'>, invoiceId: number): Promise<boolean> {
+  try {
+    const [r] = (await client.call('account.move', 'read', [[invoiceId]], { fields: ['amount_residual', 'payment_state'] })) as { amount_residual?: unknown; payment_state?: unknown }[];
+    return !!r && typeof r.amount_residual === 'number' && r.amount_residual <= 0 && (r.payment_state === 'paid' || r.payment_state === 'in_payment');
+  } catch {
+    return false;
+  }
 }
 
 /** Whether a payment with this tag is already in Odoo. When Odoo can't say, it counts as not there. */
