@@ -313,6 +313,33 @@ describe('payment safety', () => {
   });
 });
 
+describe('payment on an invoice Odoo already shows paid', () => {
+  it('counts the payment as sent without registering it, and tolerates the late refusal', async () => {
+    const mk = (residual: number, refuse = false) => {
+      const calls: string[] = [];
+      return {
+        calls,
+        client: {
+          call: async (model: string, method: string) => {
+            calls.push(`${model}.${method}`);
+            if (model === 'account.payment') return [];
+            if (model === 'account.move') return [{ amount_residual: residual, payment_state: residual > 0 ? 'not_paid' : 'paid' }];
+            if (model === 'account.journal') return [{ id: 1, name: 'Bank', type: 'bank' }];
+            if (method === 'action_create_payments' && refuse) throw new Error('There\'s nothing left to pay for the selected journal items, so no payment registration is necessary.');
+            return 5;
+          },
+        },
+      };
+    };
+    const pay = [{ id: 'p1', method: 'check' as const, amount: 2120, at: Date.UTC(2026, 11, 6), reference: '2292' }];
+    const paid = mk(0);
+    expect(await sendPayments(paid.client as never, 7, pay, () => 'Check')).toEqual(['p1']);
+    expect(paid.calls).not.toContain('account.payment.register.create');
+    const late = mk(21.2, true);
+    expect(await sendPayments(late.client as never, 7, pay, () => 'Check')).toEqual(['p1']);
+  });
+});
+
 describe('repeat-safe quotation and invoice saves', () => {
   afterEach(() => setAddonForTests(null));
 
