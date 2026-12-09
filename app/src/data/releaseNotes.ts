@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.8.8',
+    title: 'Fixes found testing every role',
+    changes: ['A warehouse-only or office-only login can now sign in (it no longer needs Field Service worker access).', 'Profile opens for people without HR rights (shows the public card).', 'A tech no longer gets another person\'s truck just because it is the only one.', 'Invoice and quote lists say plainly when your Odoo login cannot open them.'],
+    test: ['Sign in as a Warehouse-only user: it works.', 'Tech: Settings > profile opens.', 'Tech with no truck of their own: Truck stock asks them to pick one.'],
+  },
+  {
     release: '0.7.17',
     title: 'New job opens on the right choice',
     changes: ['From the Jobs tab, New job starts on Book a time. From Home, it starts on Now, I\'m here. A customer\'s Book a visit still starts on Book a time.'],

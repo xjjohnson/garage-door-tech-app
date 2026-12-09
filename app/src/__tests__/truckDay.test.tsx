@@ -253,6 +253,9 @@ describe('truck stock with Odoo Inventory (plain logic)', () => {
     expect(truckFor(trucks, 'Justin Johnson')?.locationId).toBe(9);
     expect(truckFor(trucks, 'Pat Lee')?.locationId).toBe(7);
     expect(truckFor([t(8, 'WH/Truck - Sam Ortiz'), t(10, 'WH/Van')], 'Pat Lee')).toBeNull();
+    // The only truck is someone else's: not handed to a tech with no truck of their own. A plain shared truck still is.
+    expect(truckFor([t(14, 'WH/Stock/Truck - Administrator')], 'Pat Lee')).toBeNull();
+    expect(truckFor([t(10, 'WH/Van')], 'Pat Lee')?.locationId).toBe(10);
 
     // Sam signs in on a phone that synced Justin's truck: Sam's own truck is used, with Odoo's counts, and nothing of Justin's is sent to it.
     const o = fakeStockOdoo();

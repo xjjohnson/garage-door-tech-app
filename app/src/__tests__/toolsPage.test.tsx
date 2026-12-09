@@ -90,6 +90,17 @@ describe('Odoo profile', () => {
     expect(p?.certificates.map((c) => c.label)).toEqual(['Residential Safety', 'Gate Safety']);
   });
 
+  it('falls back to the public card for someone without HR rights', async () => {
+    const call = jest.fn(async (model: string, method: string) => {
+      if (method === 'fields_get') return {};
+      if (model === 'hr.employee') throw new Error('The fields category_ids, which you are trying to read, are not available for employee public profiles.');
+      if (model === 'hr.employee.public') return [{ id: 7, name: 'Sam Tech', work_email: 's@x.com', hr_presence_state: 'absent' }];
+      return [];
+    });
+    const p = await loadProfile({ call, session: { uid: 2 } } as never);
+    expect(p).toMatchObject({ id: 7, name: 'Sam Tech', email: 's@x.com', tags: [], present: false });
+  });
+
   it('returns null with no employee, and sums team hours', async () => {
     const none = jest.fn(async (_m: string, method: string) => (method === 'fields_get' ? {} : []));
     expect(await loadProfile({ call: none, session: { uid: 2 } } as never)).toBeNull();
