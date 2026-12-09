@@ -6,7 +6,7 @@
  * says so and the list under the map still works.
  */
 
-export type PinKind = 'next' | 'stop' | 'done' | 'owed' | 'quote';
+export type PinKind = 'next' | 'stop' | 'done' | 'owed' | 'quote' | 'unassigned' | 'late';
 
 export interface MapPin {
   id: string;
@@ -34,6 +34,8 @@ export interface MapData {
   fit: boolean;
   /** The pin to ring. */
   selected?: string;
+  /** Where to look when there are no pins (the business address), instead of the whole country. */
+  home?: [number, number];
 }
 
 /** What the page sends back. */
@@ -71,6 +73,8 @@ html,body,#map{margin:0;height:100%;background:#E9EDE6;font-family:system-ui,san
 .pin.done{background:#E3E3E3;color:#0B0B0B;font-size:16px;border-color:#0B0B0B}
 .pin.owed{background:#FFD000;color:#0B0B0B;font-size:15px;border-color:#0B0B0B}
 .pin.quote{background:#fff;color:#0B0B0B;font-size:15px;border-color:#0B0B0B}
+.pin.unassigned{background:#fff;color:#B3261E;font-size:18px;border-color:#B3261E}
+.pin.late{background:#B3261E;color:#fff;font-size:18px}
 .pin.approx{border-style:dashed;opacity:.8}
 .pin.sel{outline:4px solid #FFD000;outline-offset:2px}
 #off{display:none;position:absolute;inset:0;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:18px;font-weight:800;color:#0B0B0B}
@@ -87,7 +91,7 @@ html,body,#map{margin:0;height:100%;background:#E9EDE6;font-family:system-ui,san
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
   var layer = L.layerGroup().addTo(map);
   function icon(p, sel){
-    var big = p.kind === 'next' ? 44 : p.kind === 'owed' || p.kind === 'quote' ? 34 : 40;
+    var big = p.kind === 'next' ? 44 : p.kind === 'owed' || p.kind === 'quote' ? 34 : p.kind === 'unassigned' || p.kind === 'late' ? 38 : 40;
     var el = document.createElement('div');
     el.className = 'pin ' + p.kind + (p.approx ? ' approx' : '') + (sel ? ' sel' : '');
     el.style.width = big + 'px'; el.style.height = big + 'px';
@@ -108,6 +112,7 @@ html,body,#map{margin:0;height:100%;background:#E9EDE6;font-family:system-ui,san
     });
     if (d.fit && pts.length === 1) map.setView(pts[0], 14);
     else if (d.fit && pts.length > 1) map.fitBounds(pts, { padding: [36, 36], maxZoom: 15 });
+    else if (d.fit && d.home) map.setView(d.home, 10);
   };
   send({ type: 'ready' });
 })();

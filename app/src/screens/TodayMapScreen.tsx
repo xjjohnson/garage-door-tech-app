@@ -9,7 +9,9 @@ import { formatMiles, googleNavLink, googleRouteLink, googleSearchLink, miles, P
 import { balance, invoiceLabel, invoiceStatus } from '../lib/invoices';
 import { phoneLink } from '../lib/jobs';
 import { DAY_COLORS, MapData, mapHtml, MapPin, parseMapMessage, PinKind, setDataScript } from '../lib/mapHtml';
-import { OdooError, OdooPlace } from '../lib/odoo';
+import { lateJobs } from '../lib/dispatchAlerts';
+import { OdooError, OdooPlace, OdooTask } from '../lib/odoo';
+import { companyAddress } from '../lib/odooSettings';
 import { formatMoney } from '../lib/prices';
 import { addDays, Appointment, dayLabel, formatTime, JobDoneInfo, onDay, startOfDay, visitDone } from '../lib/schedule';
 import { useJobs } from '../lib/useJobs';
@@ -85,6 +87,10 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
   const [odooError, setOdooError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  // Jobs that need the dispatcher (Not assigned, Late), as red pins; the business address is where the map looks when nothing is booked.
+  const [needs, setNeeds] = useState(false);
+  const [needJobs, setNeedJobs] = useState<{ job: OdooTask; late: boolean }[]>([]);
+  const [home, setHome] = useState('');
 
   // The week strip under the map picks the day shown: today first, then six more.
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(startOfDay(t), i)), [t]);
@@ -125,6 +131,51 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
     };
   }, [nearby, client]);
 
+  useEffect(() => {
+    if (!client) return;
+    let alive = true;
+    companyAddress(client).then((a) => alive && setHome(a)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [client]);
+
+  useEffect(() => {
+    if (!needs || !client) {
+      setNeedJobs([]);
+      return;
+    }
+    let alive = true;
+    const day = startOfDay(Date.now());
+    Promise.allSettled([client.unassignedTasks(), client.jobsBetween(day, addDays(day, 1))]).then(([open, today]) => {
+      if (!alive) return;
+      const un = open.status === 'fulfilled' ? open.value : [];
+      const late = today.status === 'fulfilled' ? lateJobs(today.value, Date.now()) : [];
+      setNeedJobs([...late.map((job) => ({ job, late: true })), ...un.map((job) => ({ job, late: false }))]);
+      if (open.status === 'rejected' && today.status === 'rejected') setOdooError(open.reason instanceof OdooError ? open.reason.message : "Couldn't read Odoo.");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [needs, client]);
+
+  const needPlaces = useMemo<Place[]>(
+    () =>
+      needJobs
+        .filter(({ job }) => job.address.trim())
+        .map<Place>(({ job, late }) => ({
+          id: `need-${late ? 'late' : 'unassigned'}-${job.id}`,
+          kind: late ? 'late' : 'unassigned',
+          label: late ? '!' : '?',
+          title: `${late ? 'Late' : 'Not assigned'} · ${job.customer || job.name}`,
+          detail: [job.address, job.name].filter(Boolean).join(' · '),
+          address: job.address,
+          phone: job.phone,
+        })),
+    [needJobs],
+  );
+  const needNoAddress = needJobs.length - needPlaces.length;
+
   /** Owed on the phone's invoices, plus Odoo's invoices and quotes the phone doesn't have. */
   const extras = useMemo<(Place & { at?: Point })[]>(() => {
     if (!nearby) return [];
@@ -155,7 +206,7 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
     return [...fromPhone, ...fromOdoo].slice(0, 60);
   }, [nearby, invoices, odooPlaces]);
 
-  const addresses = useMemo(() => [...weekStops.map((s) => s.address), ...extras.filter((e) => !e.at).map((e) => e.address)], [stops, extras]);
+  const addresses = useMemo(() => [...weekStops.map((s) => s.address), ...extras.filter((e) => !e.at).map((e) => e.address), ...needPlaces.map((n) => n.address), ...(home ? [home] : [])], [weekStops, extras, needPlaces, home]);
   const { points, waiting } = useGeocode(addresses);
   const pointOf = useCallback((p: Place & { at?: Point }) => p.at ?? points[p.address.trim()] ?? undefined, [points]);
 
@@ -165,8 +216,9 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
     if (!p) return false;
     return stopPoints.length === 0 || stopPoints.some((s) => miles(s, p) <= NEARBY_MILES);
   });
-  const listed: Place[] = [...stops, ...shownExtras];
-  const all: Place[] = [...weekStops, ...shownExtras];
+  const shownNeeds = needPlaces.filter((n) => pointOf(n));
+  const listed: Place[] = [...stops, ...shownNeeds, ...shownExtras];
+  const all: Place[] = [...weekStops, ...shownNeeds, ...shownExtras];
   // Addresses the map couldn't place exactly: not found at all, or only by ZIP.
   const problems = [...stops, ...extras.filter((e) => !e.at)].flatMap((p) => {
     const v = p.address.trim() ? points[p.address.trim()] : undefined;
@@ -186,9 +238,11 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
       ? [{ id: p.id, lat: at.lat, lon: at.lon, label: p.pinLabel ?? p.label, kind: p.kind, ...(p.color ? { color: p.color } : {}), ...(p.dim ? { dim: true } : {}), ...(at.approx ? { approx: true } : {}) }]
       : [];
   });
-  const pinKey = pins.map((p) => p.id).join(',');
+  const homeAt = home ? points[home.trim()] : undefined;
+  // With no pins the map looks at the business, not the whole country.
+  const pinKey = pins.length ? pins.map((p) => p.id).join(',') : homeAt ? 'home' : '';
   const lastFit = useRef('');
-  const data: MapData = { pins, route: stops.map((s) => pointOf(s)).filter((p): p is Point => !!p).map((p) => [p.lat, p.lon]), fit: pinKey !== lastFit.current, ...(selected ? { selected } : {}) };
+  const data: MapData = { pins, ...(homeAt ? { home: [homeAt.lat, homeAt.lon] as [number, number] } : {}), route: stops.map((s) => pointOf(s)).filter((p): p is Point => !!p).map((p) => [p.lat, p.lon]), fit: pinKey !== lastFit.current, ...(selected ? { selected } : {}) };
   const script = setDataScript(data);
   useEffect(() => {
     if (!ready) return;
@@ -249,6 +303,17 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
         >
           <Text style={[styles.nearbyText, nearby && styles.nearbyTextOn]}>{nearby ? 'Nearby: on' : 'Show nearby'}</Text>
         </Pressable>
+        {client ? (
+          <Pressable
+            onPress={() => setNeeds((n) => !n)}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: needs }}
+            testID="map-needs"
+            style={({ pressed }) => [styles.nearby, styles.needs, needs && styles.nearbyOn, pressed && styles.pressed]}
+          >
+            <Text style={[styles.nearbyText, needs && styles.nearbyTextOn]}>{needs ? 'Needs you: on' : 'Show needs you'}</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {full ? (
@@ -262,6 +327,15 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
             </View>
           </Pressable>
           <DayStrip days={days} counts={counts} selected={picked} onSelect={(d) => { setPicked(d); setSelected(null); }} testID="map-days" compact />
+          {stops.length === 0 && !sel ? (
+            <Text style={styles.note} testID="map-empty">
+              {needs
+                ? needJobs.length === 0
+                  ? `Nothing booked ${dayLabel(picked, t).toLowerCase()}, and no jobs are late or waiting for a tech.`
+                  : `Nothing booked ${dayLabel(picked, t).toLowerCase()}. Red pins are jobs that need you.`
+                : `Nothing booked ${dayLabel(picked, t).toLowerCase()}. Tap Show needs you to see jobs with no tech or running late.`}
+            </Text>
+          ) : null}
           {sel ? (
             <View style={styles.selRow} testID="map-selected">
               <View style={styles.grow}>
@@ -287,6 +361,7 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
             {offline ? 'No map without internet. ' : ''}
             {waiting > 0 ? `Finding ${waiting} address${waiting === 1 ? '' : 'es'} on the map... ` : ''}
             {problems.length > 0 ? `${notFound + approx} address${notFound + approx === 1 ? '' : 'es'} not placed exactly. ` : ''}
+            {needs && needJobs.length ? `${needJobs.length} job${needJobs.length === 1 ? '' : 's'} need you: ! late, ? not assigned.${needNoAddress > 0 ? ` ${needNoAddress} ha${needNoAddress === 1 ? 's' : 've'} no address.` : ''} ` : ''}
             {nearby && shownExtras.length ? `${shownExtras.length} nearby: $ owes money, Q open quote.` : ''}
             {odooError ? odooError : ''}
           </Text>
@@ -369,7 +444,7 @@ export function TodayMapScreen({ now = Date.now, full = false }: { now?: () => n
         {listed.map((p) => (
           <Pressable key={p.id} onPress={() => setSelected(p.id)} accessibilityRole="button" accessibilityState={{ selected: p.id === selected }} testID={`map-row-${p.id}`} style={({ pressed }) => [styles.line, p.id === selected && styles.lineOn, pressed && styles.pressed]}>
             <View style={[styles.dot, dotStyle[p.kind], p.color && p.kind !== 'done' ? { backgroundColor: p.color, borderColor: p.color } : null]}>
-              <Text style={[styles.dotText, (p.kind === 'next' || p.kind === 'stop') && styles.dotTextLight]}>{p.label}</Text>
+              <Text style={[styles.dotText, (p.kind === 'next' || p.kind === 'stop' || p.kind === 'late') && styles.dotTextLight]}>{p.label}</Text>
             </View>
             <View style={styles.grow}>
               <Text style={styles.lineTitle}>{p.title}</Text>
@@ -406,6 +481,7 @@ const useStyles = makeStyles(() => ({
   map: { flex: 1, backgroundColor: '#E9EDE6' },
   nearby: { position: 'absolute', right: 10, top: 10, minHeight: sz(48), paddingHorizontal: sp(14), borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card, justifyContent: 'center' },
   nearbyOn: { backgroundColor: colors.selected, borderColor: colors.selected },
+  needs: { top: 70 },
   nearbyText: { fontSize: fs(16), fontWeight: '800', color: colors.text },
   nearbyTextOn: { color: colors.onSelected },
   dayTitle: { fontSize: fs(18), fontWeight: '800', color: colors.text },
@@ -436,4 +512,6 @@ const useDotStyle = makeStyles(() => ({
   done: { backgroundColor: colors.info },
   owed: { backgroundColor: colors.warnBg },
   quote: { backgroundColor: colors.card },
+  unassigned: { backgroundColor: colors.card, borderColor: '#B3261E' },
+  late: { backgroundColor: '#B3261E', borderColor: '#B3261E' },
 }));
