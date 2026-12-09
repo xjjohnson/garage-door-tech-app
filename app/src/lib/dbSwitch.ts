@@ -27,7 +27,7 @@ export const JOURNAL_KEY = 'dbswitch/journal';
 
 /** Kept as they are across a switch: the sign-in, update channel, feature flags and this feature's own records. */
 export function isShared(key: string): boolean {
-  return key === ODOO_STORAGE_KEY || key === BETA_KEY || key === FLAGS_STORAGE_KEY || key.startsWith('dbswitch/');
+  return key === ODOO_STORAGE_KEY || key === BETA_KEY || key === FLAGS_STORAGE_KEY || key.startsWith('dbswitch/') || key.startsWith('applock/');
 }
 
 export interface DbTarget {

@@ -268,7 +268,9 @@ the camera, PDF and share sheet (`expo-image-picker`, `expo-print`,
 update and show the new-APK banner. Version 0.5.0 added the local database
 (`expo-sqlite`), the camera barcode scanner (`expo-camera`), voice notes
 (`expo-audio`) and a web view for maps (`react-native-webview`), plus the new
-name and icon, so phones need the 0.5.0 APK.
+name and icon, so phones need the 0.5.0 APK. Version 0.8.0 added the app lock
+(`expo-local-authentication`), so phones need the 0.8.0 APK for it and for every
+update after it; 0.7.0 APKs keep their last update and show the new-APK banner.
 
 **Release numbers: every update gets one.** The number on the Settings
 button (and at the top of Settings) is the release, `extra.release` in
