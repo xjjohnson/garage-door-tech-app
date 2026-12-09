@@ -133,3 +133,8 @@ export async function teamHours(c: Call, fromUtc: string): Promise<TeamHours[]> 
     return [];
   }
 }
+
+/** Your own picture on your employee record (base64 or a data URL). */
+export async function setEmployeePhoto(c: Call, id: number, data: string): Promise<void> {
+  await c.call('hr.employee', 'write', [[id], { image_1920: data.replace(/^data:[^,]*,/, '') }]);
+}

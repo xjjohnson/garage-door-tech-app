@@ -1,3 +1,4 @@
+import { DocTermLine } from '../components/DocTermLine';
 import { ShareLinks } from '../components/ShareLinks';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -516,6 +517,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
             )
           ) : null}
           {ticket.estimateAt && ticket.order ? <ShareLinks model="sale.order" id={ticket.order.id} kind="quote" testID="ticket-quote" /> : null}
+          {ticket.estimateAt && ticket.order ? <DocTermLine model="sale.order" id={ticket.order.id} kind="quote" testID="ticket-quote-term" /> : null}
           {emailed ? (
             <Text style={emailed.state === 'failed' ? styles.error : styles.meta} testID="ticket-estimate-emailed">
               {emailedText(emailed)}

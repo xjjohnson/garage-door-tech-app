@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
-import { ChipRow } from '../components/controls';
-import { Card, Message, Meta, money, Note, NumBox, Row, TextBox, Title, toCents, toNum, useRun } from '../components/Dept';
+import { ChipRow, MultiChipRow } from '../components/controls';
+import { Message, Meta, Note, NumBox, Row, TextBox, Title, toCents, toNum, useRun } from '../components/Dept';
 import { Dock } from '../components/Page';
-import { listCategories, ProductForm, productChanges, ProductPage, readProductPage, saveProductPage, setProductPhoto } from '../lib/odooProduct';
+import { VendorEditor } from '../components/VendorEditor';
+import { listCategories, listTaxes, TaxChoice, ProductForm, productChanges, ProductPage, readProductPage, saveProductPage, setProductPhoto } from '../lib/odooProduct';
 import { useAttachments } from '../lib/useAttachments';
 import { useDepartments } from '../lib/useDepartments';
 import { useOdoo } from '../lib/useOdoo';
@@ -23,6 +24,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
   const [form, setForm] = useState<ProductForm | null>(null);
   const [reorder, setReorder] = useState<{ min: string; max: string } | null>(null);
   const [cats, setCats] = useState<{ id: number; name: string }[]>([]);
+  const [taxes, setTaxes] = useState<{ sale: TaxChoice[]; purchase: TaxChoice[] }>({ sale: [], purchase: [] });
   const [error, setError] = useState<string | null>(null);
   const canEdit = access.owner || access.warehouse || access.purchasing || access.pricing;
 
@@ -39,7 +41,9 @@ export function ProductEditScreen({ productId }: { productId: number }) {
   };
   useEffect(load, [client, productId]);
   useEffect(() => {
-    if (client && canEdit) listCategories(client).then(setCats);
+    if (!client || !canEdit) return;
+    listCategories(client).then(setCats);
+    Promise.all([listTaxes(client, 'sale'), listTaxes(client, 'purchase')]).then(([sale, purchase]) => setTaxes({ sale, purchase }));
   }, [client, canEdit]);
 
   if (!client) return <Note>Sign in to Odoo to edit parts.</Note>;
@@ -81,8 +85,23 @@ export function ProductEditScreen({ productId }: { productId: number }) {
         <NumBox label="Sale price $" value={String(form.priceCents / 100)} onChange={(v) => set({ priceCents: toCents(v) ?? form.priceCents })} testID="product-price" />
         <NumBox label="Cost $" value={String(form.costCents / 100)} onChange={(v) => set({ costCents: toCents(v) ?? form.costCents })} testID="product-cost" />
       </Row>
-      {page.salesTaxes.length || page.purchaseTaxes.length ? (
-        <Meta>{`Taxes as Odoo has them: sales ${page.salesTaxes.join(', ') || 'none'} · purchase ${page.purchaseTaxes.join(', ') || 'none'}. Change them in Odoo.`}</Meta>
+      {canEdit && (taxes.sale.length > 0 || taxes.purchase.length > 0) ? (
+        <View style={{ gap: 6 }} testID="product-taxes">
+          {taxes.sale.length > 0 && page.has.has('taxes_id') ? (
+            <>
+              <Meta>Sales taxes (Odoo applies them)</Meta>
+              <MultiChipRow options={taxes.sale.map((t) => ({ label: t.name, value: t.id }))} values={form.salesTaxIds} onChange={(v) => set({ salesTaxIds: v })} testID="product-sales-taxes" />
+            </>
+          ) : null}
+          {taxes.purchase.length > 0 && page.has.has('supplier_taxes_id') ? (
+            <>
+              <Meta>Purchase taxes</Meta>
+              <MultiChipRow options={taxes.purchase.map((t) => ({ label: t.name, value: t.id }))} values={form.purchaseTaxIds} onChange={(v) => set({ purchaseTaxIds: v })} testID="product-purchase-taxes" />
+            </>
+          ) : null}
+        </View>
+      ) : page.salesTaxes.length || page.purchaseTaxes.length ? (
+        <Meta>{`Taxes as Odoo has them: sales ${page.salesTaxes.join(', ') || 'none'} · purchase ${page.purchaseTaxes.join(', ') || 'none'}.`}</Meta>
       ) : null}
       {cats.length > 0 ? <ChipRow options={cats.map((c) => ({ label: c.name, value: String(c.id) }))} value={String(form.categoryId ?? '')} onChange={(v) => set({ categoryId: Number(v) })} scroll testID="product-category" /> : page.categoryName ? <Meta>{`Category: ${page.categoryName}`}</Meta> : null}
       {page.has.has('description_sale') ? <TextBox label="Sales description" value={form.description} onChange={(v) => set({ description: v })} testID="product-description" /> : null}
@@ -106,15 +125,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
           <NumBox label="Max" value={reorder.max} onChange={(v) => setReorder({ ...reorder, max: v })} testID="product-max" />
         </Row>
       ) : null}
-      {page.vendors.length ? (
-        <Card testID="product-vendors">
-          <Title>Vendors</Title>
-          {page.vendors.map((v) => (
-            <Meta key={v.id}>{`${v.vendor} · ${money(v.priceCents)}${v.minQty > 1 ? ` from ${v.minQty}` : ''}${v.code ? ` · ${v.code}` : ''}`}</Meta>
-          ))}
-          <Meta>Change vendor prices under Purchasing, Vendors.</Meta>
-        </Card>
-      ) : null}
+      {page.templateId ? <VendorEditor templateId={page.templateId} rows={page.vendors} editable={canEdit} onChanged={load} /> : null}
       {canEdit ? (
         <Dock>
           <View style={{ flexDirection: 'row', gap: 8, padding: 8 }} testID="product-bar">
