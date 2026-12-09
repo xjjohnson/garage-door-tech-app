@@ -13,7 +13,7 @@ import { formatJobDate } from '../lib/jobs';
 import { log } from '../lib/log';
 import type { OdooTask } from '../lib/odoo';
 import { whatOf } from '../lib/odooJobs';
-import { fetchForCustomer, ListKind, OdooListRow } from '../lib/odooLists';
+import { fetchForCustomer, ListKind, OdooListRow, quoteScopeFor } from '../lib/odooLists';
 import { completeActivity, createManualFollowUp, fetchTodos, TodoRow } from '../lib/odooFollowUps';
 import { AgreementRow, createAgreement, createRepeat, editAgreement, endAgreement, fetchAgreements, fetchFrequencySets, fetchRepeats, FrequencySet, RepeatAction, RepeatRow, setRepeatState } from '../lib/odooRecurring';
 import { Action } from './Buttons';
@@ -27,6 +27,7 @@ import { formatMoney } from '../lib/prices';
 import { dayLabel, formatTime } from '../lib/schedule';
 import { useInvoices } from '../lib/useInvoices';
 import { useOdoo } from '../lib/useOdoo';
+import { useAllAccess } from '../lib/useDepartments';
 import { useOpenOdooJob } from '../lib/useStartJob';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
@@ -67,6 +68,7 @@ export function parseSavedRecords(raw: string | null): Record<string, CustomerRe
 /** Reads a customer's records from Odoo, keeping the last read for no signal. */
 export function useCustomerRecords(partnerId: number, now: () => number = Date.now) {
   const { client } = useOdoo();
+  const { access: real, ready: accessReady } = useAllAccess();
   const [records, setRecords] = useState<CustomerRecords | null>(null);
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function useCustomerRecords(partnerId: number, now: () => number = Date.n
   }, [partnerId]);
 
   const refresh = useCallback(async () => {
-    if (!client) return;
+    if (!client || !accessReady) return;
     const n = ++asked.current;
     setError(null);
     try {
@@ -90,7 +92,7 @@ export function useCustomerRecords(partnerId: number, now: () => number = Date.n
       const t = now();
       const [jobs, quotes, invoices, repeats, agreements, todos] = await Promise.all([
         client.customerJobs(partnerId, LIMIT),
-        apps?.sales ? fetchForCustomer(client, 'quotations', partnerId, LIMIT, t) : Promise.resolve([]),
+        apps?.sales ? fetchForCustomer(client, 'quotations', partnerId, LIMIT, t, quoteScopeFor(client, real)) : Promise.resolve([]),
         apps?.invoicing ? fetchForCustomer(client, 'invoices', partnerId, LIMIT, t) : Promise.resolve([]),
         // Optional apps: a missing one just shows nothing.
         client.session.kind === 'oca' ? fetchRepeats(client, partnerId, LIMIT).catch(() => []) : Promise.resolve([]),
@@ -109,7 +111,7 @@ export function useCustomerRecords(partnerId: number, now: () => number = Date.n
       setError(message(e));
       log.warn('odoo', `customer records: ${message(e)}`);
     }
-  }, [client, partnerId, now]);
+  }, [client, partnerId, now, real, accessReady]);
 
   useEffect(() => {
     refresh();
