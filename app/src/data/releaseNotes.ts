@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.8.11',
+    title: 'Maintenance plans: renewals and visits on plain Odoo',
+    changes: ['Follow-ups now lists plans about to end even when Odoo\'s agreements have no notes field (it showed none before).', 'A plan\'s visits are tied to its agreement by the plan name when Odoo\'s repeats have no agreement link, so Pause, Resume and Cancel plan also reach the plan\'s repeating visits.'],
+    test: ['Customer > a plan ending within 60 days: it shows under Follow-ups as a renewal.', 'Cancel a plan: its repeating visit stops in Odoo.'],
+  },
+  {
     release: '0.8.8',
     title: 'Fixes found testing every role',
     changes: ['A warehouse-only or office-only login can now sign in (it no longer needs Field Service worker access).', 'Profile opens for people without HR rights (shows the public card).', 'A tech no longer gets another person\'s truck just because it is the only one.', 'Invoice and quote lists say plainly when your Odoo login cannot open them.'],

@@ -72,6 +72,35 @@ describe('plan records', () => {
     expect(rows.map((r) => [r.agreementId, r.customer, r.partnerId, r.status])).toEqual([[1, 'Sam', 7, 'Ending soon']]);
   });
 
+  it('still lists plans about to end when this Odoo\'s agreements have no notes field', async () => {
+    const asked: string[][] = [];
+    const c = {
+      session: { uid: 2 } as never,
+      call: async (_model: string, method: string, args: unknown[], kw?: { fields?: string[] }) => {
+        if (method === 'fields_get') return { end_date: {}, partner_id: {}, active: {} };
+        if (JSON.stringify(args[0]).includes('"in"')) return [];
+        asked.push(kw?.fields ?? []);
+        return [{ id: 1, name: 'Twice-a-year service', partner_id: [7, 'Sam'], end_date: '2026-12-01', active: true }];
+      },
+    };
+    const rows = await fetchPlanRenewals(c, plans, TODAY, '2027-01-16');
+    expect(rows.map((r) => [r.agreementId, r.customer])).toEqual([[1, 'Sam']]);
+    expect(asked[0]).not.toContain('description');
+  });
+
+  it('ties a plan\'s repeat to its agreement by name when Odoo repeats have no agreement link', () => {
+    const rows = planRecords(
+      [agr(1, { end: '2027-11-17', notes: undefined }), agr(2, { end: '2027-12-01', notes: undefined })],
+      [rep(10, { agreementId: undefined, templateName: 'Twice-a-year service', status: 'Paused' }), rep(11, { agreementId: undefined, templateName: 'Something else' })],
+      plans,
+      TODAY,
+    );
+    const newest = rows.find((r) => r.agreementId === 2)!;
+    expect(newest.repeats.map((r) => r.id)).toEqual([10]);
+    expect(newest.status).toBe('Paused');
+    expect(rows.find((r) => r.agreementId === 1)!.repeats).toEqual([]);
+  });
+
   it('makes a renewal to-do once', async () => {
     const made: unknown[] = [];
     let existing: number[] = [];
