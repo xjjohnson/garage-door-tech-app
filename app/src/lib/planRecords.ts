@@ -50,10 +50,17 @@ export const isPlanAgreement = (a: Pick<AgreementRow, 'name' | 'notes'>, plans: 
 /** The customer's plans: their plan agreements that are still on, newest first, with where each stands today. */
 export function planRecords(agreements: AgreementRow[], repeats: RepeatRow[], plans: MaintenancePlan[], today: string): PlanRecord[] {
   const t = dayNumber(today);
+  // Where this Odoo's repeats have no link to an agreement (no agreement_id field), a repeat made for a plan is tied to the newest agreement with the plan's name.
+  const newestByName = new Map<string, number>();
+  for (const a of agreements) {
+    const k = a.name.toLowerCase();
+    if ((newestByName.get(k) ?? -1) < a.id) newestByName.set(k, a.id);
+  }
+  const belongsTo = (a: AgreementRow, r: RepeatRow) => r.agreementId === a.id || (r.agreementId === undefined && !!r.templateName && r.templateName.toLowerCase() === a.name.toLowerCase() && newestByName.get(a.name.toLowerCase()) === a.id);
   return agreements
-    .filter((a) => a.active && (isPlanAgreement(a, plans) || repeats.some((r) => r.agreementId === a.id && !!r.templateName && plans.some((p) => p.name.toLowerCase() === r.templateName!.toLowerCase()))))
+    .filter((a) => a.active && (isPlanAgreement(a, plans) || repeats.some((r) => belongsTo(a, r) && !!r.templateName && plans.some((p) => p.name.toLowerCase() === r.templateName!.toLowerCase()))))
     .map((a): PlanRecord => {
-      const mine = repeats.filter((r) => r.agreementId === a.id);
+      const mine = repeats.filter((r) => belongsTo(a, r));
       // The recurring template on a visit is a real Odoo field, so it names the plan even when the agreement's own name was changed.
       const templated = mine.map((r) => r.templateName?.toLowerCase()).find((n): n is string => !!n && plans.some((p) => p.name.toLowerCase() === n));
       const planId = (templated ? plans.find((p) => p.name.toLowerCase() === templated)?.id : undefined) ?? planOf(a, plans);
@@ -122,9 +129,10 @@ export async function fetchPlanRenewals(c: Client, plans: MaintenancePlan[], fro
   } catch {
     return [];
   }
-  if (!have.includes('end_date') || !have.includes('partner_id') || !have.includes('description')) return [];
+  // The notes field is optional: some Odoo agreements have none, and a plan is then told by its name.
+  if (!have.includes('end_date') || !have.includes('partner_id')) return [];
   const rows = (await c.call('agreement', 'search_read', [[['partner_id', '!=', false], ['end_date', '>=', from], ['end_date', '<=', to]]], {
-    fields: ['name', 'partner_id', 'start_date', 'end_date', 'description', ...(have.includes('active') ? ['active'] : [])],
+    fields: ['name', 'partner_id', 'start_date', 'end_date', ...(have.includes('description') ? ['description'] : []), ...(have.includes('active') ? ['active'] : [])],
     order: 'end_date asc',
     limit,
   })) as Record<string, unknown>[];
