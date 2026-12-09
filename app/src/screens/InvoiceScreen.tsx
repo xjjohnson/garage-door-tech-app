@@ -1,3 +1,4 @@
+import { ShareLinks } from '../components/ShareLinks';
 import { OdooInvoiceSync, useInvoiceOdoo } from '../components/OdooSales';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -279,6 +280,7 @@ export function InvoiceScreen({ invoice }: { invoice: Invoice }) {
       {attachments.media ? <Action label={pdfBusy ? 'Getting the PDF...' : 'Send as PDF'} primary disabled={pdfBusy} onPress={sendPdf} testID="invoice-pdf" /> : null}
       {attachments.media ? <Action label="Open PDF" disabled={pdfBusy} onPress={downloadPdf} testID="invoice-pdf-download" /> : null}
       {pdfError ? <Text style={styles.meta}>Couldn't make the PDF. Try again, or send it as text.</Text> : null}
+      {invoice.odoo && !invoice.odoo.voided ? <ShareLinks model="account.move" id={invoice.odoo.id} kind="invoice" testID="invoice" /> : null}
       <Action label="Send as text" onPress={() => Share.share({ message: invoiceText(invoice, business) }).catch(() => undefined)} testID="invoice-share" />
       {status === 'void' ? (
         // Once undone in Odoo (cancelled or a credit note) it can't come back; make a new invoice instead.

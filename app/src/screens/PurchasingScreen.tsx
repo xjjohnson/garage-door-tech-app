@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
 import { Card, dateText, Message, Meta, money, PartsSummary, Note, NumBox, Row, TextBox, Title, toCents, toNum, useRun } from '../components/Dept';
+import { PoBills } from '../components/PoBills';
 import { PricelistEditor } from '../components/PricelistEditor';
 import { ChipRow } from '../components/controls';
 import { MenuGroup, SectionMenu, SectionPage } from '../components/SectionMenu';
@@ -208,6 +209,9 @@ export function Orders({ client }: { client: OdooClient }) {
 function OrderDetail({ client, po, busy, msg, run, onBack, reload }: { client: OdooClient; po: PoDetail; busy: string | null; msg: ReturnType<typeof useRun>['msg']; run: ReturnType<typeof useRun>['run']; onBack: () => void; reload: () => void }) {
   const styles = useStyles();
   const editable = po.state === 'draft' || po.state === 'sent';
+  // Vendor bills: Warehouse and Office (and the owner), on top of Odoo's own rights.
+  const { access } = useDepartments();
+  const canBill = access.warehouse || access.office || access.owner;
   const [qty, setQty] = useState<Record<number, string>>(() => Object.fromEntries(po.lines.map((l) => [l.id, String(l.qty)])));
   const [price, setPrice] = useState<Record<number, string>>(() => Object.fromEntries(po.lines.map((l) => [l.id, String(l.priceCents / 100)])));
   const [sure, setSure] = useState(false);
@@ -267,6 +271,7 @@ function OrderDetail({ client, po, busy, msg, run, onBack, reload }: { client: O
           </Row>
         </Card>
       ) : null}
+      {canBill ? <PoBills client={client} poId={po.id} received={po.lines.some((l) => l.received > 0)} /> : null}
       {po.state !== 'done' && po.state !== 'cancel' && !po.lines.some((l) => l.received > 0) ? <Action label="Cancel this order" disabled={busy !== null} onPress={cancel} testID="po-cancel" /> : null}
     </View>
   );

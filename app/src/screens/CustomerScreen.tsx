@@ -13,6 +13,7 @@ import { useInvoices } from '../lib/useInvoices';
 import { useJobs } from '../lib/useJobs';
 import { AddressSheet } from '../components/AddressSheet';
 import { CustomerFiles } from '../components/OdooFiles';
+import { PaymentTermsRow } from '../components/PaymentTermsRow';
 import { CustomerOdoo, CustomerTab } from '../components/CustomerOdoo';
 import { CustomerBadgeLine, CustomerEquipmentChips } from '../components/HouseHistory';
 import { OdooNotes } from '../components/OdooNotes';
@@ -106,6 +107,7 @@ export function CustomerScreen({ customer }: { customer: Customer }) {
       </View>
 
       {fromOdoo ? <CustomerTypeRow partnerId={customer.odooId!} /> : null}
+      {fromOdoo ? <PaymentTermsRow partnerId={customer.odooId!} /> : null}
       <RemoveCustomer customer={customer} onDone={(plan) => { plan.localJobs.forEach(removeJob); apply((c) => c.filter((x) => x.id !== customer.id)); router.back(); }} />
       {customer.odooId ? <Addresses partnerId={customer.odooId} /> : null}
         </>

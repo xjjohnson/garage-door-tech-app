@@ -224,12 +224,16 @@ export async function partnerFor(c: Pick<OdooClient, 'partners' | 'createPartner
  * job screen shows it and "require a signature to complete" is satisfied. Best effort: nothing happens for a
  * task fallback, or an Odoo whose orders have no such field, and a failure never blocks the quote signature.
  */
-export async function sendJobSignature(c: Pick<OdooClient, 'call'>, ref: Pick<OdooJobRef, 'model' | 'id'> | undefined, png: string): Promise<boolean> {
+export async function sendJobSignature(c: Pick<OdooClient, 'call'>, ref: Pick<OdooJobRef, 'model' | 'id'> | undefined, png: string, signer?: { name?: string; at?: number }): Promise<boolean> {
   if (!ref || ref.model !== 'fsm.order' || !png) return false;
   try {
-    const fields = (await c.call('fsm.order', 'fields_get', [['signature']], { attributes: ['type'] })) as Record<string, unknown>;
+    const fields = (await c.call('fsm.order', 'fields_get', [['signature', 'signed_by', 'signed_on']], { attributes: ['type'] })) as Record<string, unknown>;
     if (!fields || !('signature' in fields)) return false;
-    await c.call('fsm.order', 'write', [[ref.id], { signature: png }]);
+    const vals: Record<string, unknown> = { signature: png };
+    // Who signed and when, next to the picture, where this Odoo has those fields.
+    if ('signed_by' in fields && signer?.name?.trim()) vals.signed_by = signer.name.trim();
+    if ('signed_on' in fields && signer?.at) vals.signed_on = toOdooTime(signer.at);
+    await c.call('fsm.order', 'write', [[ref.id], vals]);
     return true;
   } catch {
     return false;
@@ -271,7 +275,7 @@ export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJo
  */
 export async function pushJobChanges(
   c: Client & { markDone?: (id: number) => Promise<void> },
-  job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'>,
+  job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'summaryTitle' | 'summaryDetail'>>,
   /** Called with what Odoo knows after each part goes through, so a later failure doesn't send the earlier parts again. */
   progress?: (sent: OdooSent) => void,
 ): Promise<OdooSent> {
@@ -310,6 +314,9 @@ export async function pushJobChanges(
   if (done !== sent.done) {
     progress?.({ ...next, steps: { ...next.steps } });
     if (done && c.markDone) {
+      // The work summary also goes in the order's Resolution box, where this Odoo has one. Best effort.
+      const summary = [job.summaryTitle, job.summaryDetail].map((x) => (x ?? '').trim()).filter(Boolean).join('\n');
+      if (summary && ref.model === 'fsm.order' && has(c, 'resolution')) await c.call(ref.model, 'write', [[ref.id], { resolution: summary }]).catch(() => undefined);
       const [state] = await readJobStates(c, ref.model, [ref.id]);
       if (state && !state.done && !state.deleted) {
         try {
