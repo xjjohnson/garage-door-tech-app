@@ -64,7 +64,7 @@ export interface Invoice {
   /** The delivery address picked on the ticket; partner_shipping_id on the invoice in Odoo. */
   shipTo?: ShipTo;
   /** Warranty picked for this job, in months (0 for none); what isn't set follows the follow-up settings. */
-  warranty?: { partsMonths?: number; /** Labor by days (laborMonths is how 0.5.62 to 0.5.77 saved it). */ laborDays?: number; laborMonths?: number; /** The lines sold that are tracked as equipment in Odoo (see trackKey). */ tracked?: string[]; /** Parts warranty for one part line (by trackKey) in months, 0 when that part isn't covered; a part not listed follows partsMonths. */ partMonths?: Record<string, number> };
+  warranty?: { partsMonths?: number; /** Labor by days (laborMonths is how 0.5.62 to 0.5.77 saved it). */ laborDays?: number; laborMonths?: number; /** The lines sold that are tracked as equipment in Odoo (see trackKey). */ tracked?: string[]; /** Parts warranty for one part line (by trackKey) in months, 0 when that part isn't covered; a part not listed follows partsMonths. */ partMonths?: Record<string, number>; /** A serial number for a tracked part line (by trackKey); for a line sold more than once, one per unit separated by commas. */ serials?: Record<string, string> };
 }
 
 /** Identifies an invoice line for equipment tracking: its Odoo product and name. */
@@ -326,8 +326,10 @@ function parseCoverage(x: Record<string, unknown>): Pick<Invoice, 'warranty'> {
   const laborDays = n(w.laborDays);
   const tracked = Array.isArray(w.tracked) ? w.tracked.filter((k): k is string => typeof k === 'string') : undefined;
   const pm = w.partMonths && typeof w.partMonths === 'object' && !Array.isArray(w.partMonths) ? Object.entries(w.partMonths as Record<string, unknown>).flatMap(([k, v]): [string, number][] => (n(v) !== undefined ? [[k, n(v)!]] : [])) : [];
+  const sn = w.serials && typeof w.serials === 'object' && !Array.isArray(w.serials) ? Object.entries(w.serials as Record<string, unknown>).flatMap(([k, v]): [string, string][] => (typeof v === 'string' && v.trim() ? [[k, v.trim()]] : [])) : [];
   const warranty = {
     ...(pm.length ? { partMonths: Object.fromEntries(pm) } : {}),
+    ...(sn.length ? { serials: Object.fromEntries(sn) } : {}),
     ...(partsMonths !== undefined ? { partsMonths } : {}),
     ...(laborMonths !== undefined ? { laborMonths } : {}),
     ...(laborDays !== undefined ? { laborDays } : {}),

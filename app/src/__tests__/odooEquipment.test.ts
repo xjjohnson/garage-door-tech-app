@@ -92,3 +92,28 @@ describe('sendEquipment with a name already taken', () => {
     expect(names[1]).not.toBe(names[0]);
   });
 });
+
+describe('serial numbers on equipment', () => {
+  const withSerials = (serials: Record<string, string>, qty = 1) => soldEquipment(inv([line('Genie 2028 Opener', 7, qty)], { warranty: { partsMonths: 12, tracked: ['7:Genie 2028 Opener'], serials } }), DEFAULT_FOLLOW_UP);
+  it('puts the typed serial on the item and in its notes, one per unit', () => {
+    const one = withSerials({ '7:Genie 2028 Opener': 'AB123' });
+    expect(one[0].serial).toBe('AB123');
+    expect(one[0].lines).toContain('Serial: AB123');
+    const two = withSerials({ '7:Genie 2028 Opener': 'A1, B2' }, 2);
+    expect(two.map((i) => i.serial)).toEqual(['A1', 'B2']);
+  });
+  it("writes the lot to the equipment's Serial # when this Odoo has it", async () => {
+    const calls: unknown[][] = [];
+    const client = { call: async (m: string, f: string, a: unknown[]) => { calls.push([m, f, a]); if (f === 'search_read') return []; if (m === 'stock.lot' && f === 'search') return []; if (f === 'create') return m === 'stock.lot' ? 55 : 9; return true; } };
+    await sendEquipment(client as never, 77, withSerials({ '7:Genie 2028 Opener': 'AB123' }), { htmlNotes: false, product: true, lot: true });
+    expect((calls.find((c) => c[0] === 'fsm.equipment' && c[1] === 'create')![2] as unknown[])[0]).toMatchObject({ lot_id: 55, product_id: 7 });
+  });
+  it('keeps the serial in the notes only when this Odoo has no Serial #', async () => {
+    const calls: unknown[][] = [];
+    const client = { call: async (m: string, f: string, a: unknown[]) => { calls.push([m, f, a]); return f === 'search_read' ? [] : 9; } };
+    await sendEquipment(client as never, 77, withSerials({ '7:Genie 2028 Opener': 'AB123' }), { htmlNotes: false, product: true });
+    const vals = (calls.find((c) => c[1] === 'create')![2] as unknown[])[0] as { notes: string; lot_id?: number };
+    expect(vals.lot_id).toBeUndefined();
+    expect(vals.notes).toContain('Serial: AB123');
+  });
+});
