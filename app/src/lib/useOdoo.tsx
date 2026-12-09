@@ -8,6 +8,8 @@ import { loadIndustry } from './industry';
 import { resetPaymentAccess } from './odooPayments';
 import { claimIfUnowned, dataMatches, resumeSwitch, SECRET_KEY } from './dbSwitch';
 import { deviceSnapshots } from './dbSnapshots';
+import { resumeKey } from './keyHealth';
+import { requestSyncNow } from './syncNow';
 import { deviceSecrets, SecretStore } from './secrets';
 
 const WRONG_DB = 'The data on this phone belongs to a different Odoo database. Use Developer > Switch database, so nothing is sent to the wrong one.';
@@ -68,6 +70,8 @@ export function OdooProvider({ children, fetchFn, secrets: givenSecrets }: { chi
         setClient(c);
         resetPaymentAccess();
         setStatus('signedIn');
+        // If the syncs were waiting on a dead key, let them go again and run a pass now.
+        if (resumeKey()) requestSyncNow().catch(() => undefined);
         claimIfUnowned(AsyncStorage, keep);
         AsyncStorage.setItem(ODOO_STORAGE_KEY, JSON.stringify(keep)).catch(() => undefined);
         await secrets.set(SECRET_KEY, secret);
@@ -116,6 +120,7 @@ export function OdooProvider({ children, fetchFn, secrets: givenSecrets }: { chi
     // Give this phone's push address back first, so the next person on it doesn't get this person's alerts.
     if (clientRef.current) unregisterPush(clientRef.current).catch(() => undefined);
     attempt.current++;
+    resumeKey();
     setClient(null);
     setStatus('signedOut');
     setError(null);

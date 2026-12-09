@@ -22,6 +22,7 @@ import { OdooReportSync } from '../components/OdooReportSync';
 import { OdooEquipmentSync } from '../components/OdooEquipmentSync';
 import { OdooAttendanceSync } from '../components/OdooAttendanceSync';
 import { PushSync } from '../components/PushSync';
+import { KeyBanner } from '../components/KeyBanner';
 import { DatabaseBanner } from '../components/DatabaseBanner';
 import { TestModeBanner } from '../components/TestModeBanner';
 import { OdooLocationSync } from '../components/OdooLocationSync';
@@ -126,11 +127,13 @@ export default function RootLayout() {
                               <Stack.Screen name="door-weight" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="developer" options={{ presentation: 'modal' }} />
+                              <Stack.Screen name="sign-in-again" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="setup" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="new-job" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="job/[id]" />
                             </Stack>
                             <DatabaseBanner />
+                            <KeyBanner />
                             <TestModeBanner />
                           </CalculatorLinkProvider>
                         </OdooProvider>

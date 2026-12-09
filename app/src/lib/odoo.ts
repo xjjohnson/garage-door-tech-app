@@ -9,6 +9,7 @@
  */
 import { vehicleVals } from './odooVehicle';
 import { noteCall } from './noteCall';
+import { keyPaused, noteKeyAccepted, noteKeyRejected, PAUSED_MESSAGE, WRONG_KEY } from './keyHealth';
 import { addressParts } from './geocode';
 import type { CustomerFields } from './customers';
 import type { OdooPartner } from './customerSync';
@@ -159,7 +160,7 @@ async function rpcOnce(fetchFn: Fetch, url: string, service: string, method: str
   }
   if (data.error) {
     const msg = data.error.data?.message || data.error.message || 'Odoo error';
-    if (/AccessDenied|Access Denied/i.test(`${data.error.data?.name} ${msg}`)) throw new OdooError('Wrong email, password or API key.', 'login');
+    if (/AccessDenied|Access Denied/i.test(`${data.error.data?.name} ${msg}`)) throw new OdooError(WRONG_KEY, 'login');
     if (/database .* does not exist|KeyError/i.test(msg)) throw new OdooError("That database name isn't on this Odoo.", 'login');
     throw new OdooError(msg, 'server');
   }
@@ -230,13 +231,18 @@ export class OdooClient {
     const s = this.session;
     const started = Date.now();
     const done = (ok: boolean) => noteCall({ t: started, model, method, ms: Date.now() - started, ok });
+    // After the key was refused twice in a row, nothing more goes to Odoo until a fresh sign-in; the queues keep their items.
+    if (keyPaused()) return Promise.reject(new OdooError(PAUSED_MESSAGE, 'login'));
     return rpc(this.fetchFn, s.url, 'object', 'execute_kw', [s.db, s.uid, this.secret, model, method, args, kwargs]).then(
       (r) => {
         done(true);
+        noteKeyAccepted();
         return r;
       },
       (e) => {
         done(false);
+        if (e instanceof OdooError && e.kind === 'login' && e.message === WRONG_KEY) noteKeyRejected();
+        else if (e instanceof OdooError && e.kind === 'server') noteKeyAccepted();
         throw e;
       },
     );
