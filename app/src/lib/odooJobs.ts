@@ -157,6 +157,15 @@ const visitVals = (c: Client, visit: Pick<Appointment, 'start' | 'minutes' | 'wi
   return has(c, 'planned_date_begin') ? { planned_date_begin: toOdooTime(visit.start) } : {};
 };
 
+/** Odoo's job description is a rich-text (HTML) field: line breaks must be paragraphs or they all run together on one line. */
+export const descriptionHtml = (text: string): string =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
+    .join('');
+
 const describe = (job: JobForOdoo) => [job.what, job.notes.trim(), jobMarker(job.jobId)].filter(Boolean).join('\n');
 
 /**
@@ -172,7 +181,7 @@ export async function createOdooJob(c: Client, partnerId: number, job: JobForOdo
     const location_id = await locationFor(c, partnerId, job);
     const template = await templateNamed(c, job.what);
     const vals: Record<string, unknown> = { location_id, ...(template ? templateVals(c, template, !!visit) : {}), ...visitVals(c, visit) };
-    if (has(c, 'description') && describe(job)) vals.description = describe(job);
+    if (has(c, 'description') && describe(job)) vals.description = descriptionHtml(describe(job));
     // The worker dispatch picked, else the person booking it.
     const who = visit?.techId || s.me;
     if (visit && who) {
@@ -187,7 +196,7 @@ export async function createOdooJob(c: Client, partnerId: number, job: JobForOdo
   if (s.kind === 'task') {
     const name = [job.what || 'Job', job.customer].filter(Boolean).join(' · ');
     const vals: Record<string, unknown> = { name, partner_id: partnerId, ...visitVals(c, visit) };
-    if (has(c, 'description')) vals.description = [job.notes.trim(), jobMarker(job.jobId)].filter(Boolean).join('\n');
+    if (has(c, 'description')) vals.description = descriptionHtml([job.notes.trim(), jobMarker(job.jobId)].filter(Boolean).join('\n'));
     if (s.fsm) {
       const [project] = (await c.call('project.project', 'search', [[['is_fsm', '=', true]]], { limit: 1 })) as number[];
       if (project) vals.project_id = project;
@@ -294,7 +303,7 @@ export async function pushJobChanges(
       if (await odooEditedNotes(c, ref, build(sent.notes))) {
         await note(c, ref, `Notes from the app, not written over the description because it was changed in Odoo:\n${job.notes.trim() || '(emptied on the phone)'}`);
       } else {
-        await c.call(ref.model, 'write', [[ref.id], { description: build(job.notes) }]);
+        await c.call(ref.model, 'write', [[ref.id], { description: descriptionHtml(build(job.notes)) }]);
       }
     }
     next.notes = job.notes;

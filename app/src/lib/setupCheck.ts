@@ -31,6 +31,8 @@ export interface CheckResult {
 export interface CheckClient {
   session: Pick<OdooSession, 'kind' | 'me' | 'apps' | 'name'> & { uid?: number };
   call(model: string, method: string, args: unknown[], kwargs?: Record<string, unknown>): Promise<unknown>;
+  /** The Odoo server's version text, when the client can ask for it. */
+  serverVersion?: () => Promise<string | null>;
 }
 
 async function count(c: CheckClient, model: string, domain: unknown[] = []): Promise<number | null> {
@@ -72,6 +74,13 @@ export async function runSetupCheck(c: CheckClient | null): Promise<CheckResult[
   }
   const s = c.session;
   const out: CheckResult[] = [{ id: 'signin', label: 'Signed in to Odoo', state: 'ok', detail: `As ${s.name || 'you'}.` }];
+
+  // The app is built for Odoo 19: say which one this is, and warn when it is another.
+  const version = c.serverVersion ? await c.serverVersion().catch(() => null) : null;
+  if (version) {
+    const major = parseInt(version, 10);
+    out.push(major === 19 ? { id: 'version', label: 'Odoo version', state: 'ok', detail: `Odoo ${version}.` } : { id: 'version', label: 'Odoo version', state: 'warn', detail: `Odoo ${version}.`, fix: 'The app is built and tested on Odoo 19. Other versions may show missing or wrong data.' });
+  }
 
   // The optional FS Crew add-on: informational when it isn't there; a warning when it and the app don't fit.
   // Ask again now, so a stale answer from before the add-on was turned on (or another database) can't show here.

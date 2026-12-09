@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { Linking, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
 import { formatJobDate } from '../lib/jobs';
 import { log } from '../lib/log';
 import { fetchRecord, ListKind, MODEL, OdooRecordDetail, odooWebLink } from '../lib/odooLists';
-import { EmailResult, emailedText, emailRecord, partnerEmail } from '../lib/odooReports';
+import { EmailResult, emailedText, emailRecord, fetchInvoicePdf, partnerEmail } from '../lib/odooReports';
+import { useAttachments } from '../lib/useAttachments';
+import { useJobs } from '../lib/useJobs';
 import { formatMoney } from '../lib/prices';
 import { useOdoo } from '../lib/useOdoo';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
@@ -16,7 +19,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** One Odoo quotation or invoice: its lines and totals, emailed with Odoo's own template, or opened in Odoo. */
 export function OdooRecordScreen({ kind, id, now = Date.now }: { kind: ListKind; id: number; now?: () => number }) {
   const styles = useStyles();
+  const router = useRouter();
+  const { jobs } = useJobs();
+  const { media } = useAttachments();
   const { client } = useOdoo();
+  const [pdfBusy, setPdfBusy] = useState(false);
   const model = MODEL[kind];
   const [rec, setRec] = useState<OdooRecordDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +74,23 @@ export function OdooRecordScreen({ kind, id, now = Date.now }: { kind: ListKind;
     }
   };
 
+  const job = kind === 'quotations' ? jobs.find((j) => j.odooOrder?.id === rec.id) : undefined;
+  const openPdf = async () => {
+    if (!media) return;
+    setPdfBusy(true);
+    setError(null);
+    try {
+      const f = await fetchInvoicePdf(client, rec.id);
+      if (!f) setError("This Odoo can't make the PDF. Use Open in Odoo.");
+      else if (media.openPdf) await media.openPdf(f.base64, f.name);
+      else if (media.shareBase64Pdf) await media.shareBase64Pdf(f.base64, f.name);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   return (
     <View style={styles.stack} testID="odoo-record">
       <Text style={styles.title}>{rec.name}</Text>
@@ -83,10 +107,12 @@ export function OdooRecordScreen({ kind, id, now = Date.now }: { kind: ListKind;
             </Text>
           ) : (
             <View key={i} style={styles.line}>
-              <Text style={styles.lineLabel}>
-                {l.label}
-                {l.qty !== 1 ? ` × ${l.qty}` : ''}
-              </Text>
+              <View style={styles.lineLabel}>
+                <Text style={styles.lineText}>{l.label}</Text>
+                <Text style={styles.meta} testID={`odoo-record-line-${i}`}>
+                  {l.qty} × {formatMoney(l.unit)}
+                </Text>
+              </View>
               <Text style={styles.lineValue}>{formatMoney(l.subtotal)}</Text>
             </View>
           ),
@@ -134,6 +160,8 @@ export function OdooRecordScreen({ kind, id, now = Date.now }: { kind: ListKind;
         </Text>
       ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {kind === 'invoices' && media && canEmail ? <Action label={pdfBusy ? 'Getting the PDF...' : 'Open PDF'} disabled={pdfBusy} onPress={openPdf} testID="odoo-record-pdf" /> : null}
+      {job ? <Action label="Open the job" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} testID="odoo-record-job" /> : null}
       <Action label="Open in Odoo" onPress={() => Linking.openURL(odooWebLink(client.session.url, model, rec.id)).catch(() => undefined)} testID="odoo-record-open" />
     </View>
   );
@@ -150,7 +178,8 @@ const useStyles = makeStyles(() => ({
   card: { padding: sp(14), gap: sp(8), borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card, minHeight: touch.min },
   heading: { fontSize: fs(15), fontWeight: '800', letterSpacing: 0.5, color: colors.muted, marginTop: sp(4) },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: sp(12) },
-  lineLabel: { flex: 1, fontSize: type.body, color: colors.text },
+  lineLabel: { flex: 1 },
+  lineText: { fontSize: type.body, color: colors.text },
   lineValue: { fontSize: type.body, fontWeight: '800', color: colors.text },
   total: { fontSize: type.value, fontWeight: '800', color: colors.text },
 }));

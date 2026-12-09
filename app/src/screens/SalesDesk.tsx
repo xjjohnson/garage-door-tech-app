@@ -72,7 +72,7 @@ export function SalesHome({ now = Date.now }: { now?: () => number }) {
 type QuoteView = 'quiet' | 'open' | 'won' | 'lost';
 const QUOTE_VIEWS: { label: string; value: QuoteView }[] = [
   { label: 'Quiet', value: 'quiet' },
-  { label: 'Open', value: 'open' },
+  { label: 'Waiting', value: 'open' },
   { label: 'Won', value: 'won' },
   { label: 'Lost', value: 'lost' },
 ];

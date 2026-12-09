@@ -133,7 +133,7 @@ describe('jobs in Odoo (logic)', () => {
     const c = await OdooClient.signIn(o.fetchFn, login, 'k');
     const ref = await createOdooJob(c, 7, { jobId: 'j1', customer: 'Pat', address: '1 Oak', phone: '', what: 'Tune-up', notes: 'Dog in yard' }, { start: at(9, 1), minutes: 90 });
     expect(ref).toEqual({ model: 'fsm.order', id: 500, name: 'FSO500' });
-    expect(o.orders[0]).toMatchObject({ location_id: 70, person_id: 40, description: 'Tune-up\nDog in yard\nApp job j1', scheduled_date_start: toOdooTime(at(9, 1)), scheduled_duration: 1.5 });
+    expect(o.orders[0]).toMatchObject({ location_id: 70, person_id: 40, description: '<p>Tune-up</p><p>Dog in yard</p><p>App job j1</p>', scheduled_date_start: toOdooTime(at(9, 1)), scheduled_duration: 1.5 });
 
     // No visit, and a customer with no location yet: a new location named by the street, and nobody assigned.
     await createOdooJob(c, 8, { jobId: 'j2', customer: 'Lee', address: '2 Elm', phone: '', what: 'Opener', notes: '' });
@@ -197,7 +197,7 @@ describe('jobs in Odoo (logic)', () => {
     const edited = { ...job, notes: 'Gate code 34', steps: { onMyWayAt: at(9), arrivedAt: at(10), workDoneAt: at(11) } };
     expect(jobChanged(edited)).toBe(true);
     const sent = await pushJobChanges(c, edited);
-    expect(o.orders[0]).toMatchObject({ description: 'Tune-up\nGate code 34\nApp job j1', date_start: toOdooTime(at(10)), date_end: toOdooTime(at(11)) });
+    expect(o.orders[0]).toMatchObject({ description: '<p>Tune-up</p><p>Gate code 34</p><p>App job j1</p>', date_start: toOdooTime(at(10)), date_end: toOdooTime(at(11)) });
     const notes = o.calls.filter((x) => x.method === 'message_post').map((x) => x.kw.body);
     expect(notes).toEqual([expect.stringMatching(/^On my way at/), expect.stringMatching(/^Arrived at/), expect.stringMatching(/^Work done at/)]);
     expect(jobChanged({ ...edited, odooSent: sent })).toBe(false);
@@ -293,7 +293,7 @@ describe('jobs in Odoo (logic)', () => {
     // The phone lost the answer (killed before saving): the next try finds it.
     expect(await createOdooJob(c, 7, job)).toEqual(first);
     expect(o.orders).toHaveLength(1);
-    expect(o.orders[0].description).toBe('Opener\nApp job j-abc');
+    expect(o.orders[0].description).toBe('<p>Opener</p><p>App job j-abc</p>');
   });
 
   it('uses the Odoo contact with the same phone, then the same name, before making one', async () => {
