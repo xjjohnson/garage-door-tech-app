@@ -127,6 +127,7 @@ export default function RootLayout() {
                               <Stack.Screen name="door-weight" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="developer" options={{ presentation: 'modal' }} />
+                              <Stack.Screen name="product/[id]" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="sign-in-again" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="setup" options={{ presentation: 'modal' }} />
                               <Stack.Screen name="new-job" options={{ presentation: 'modal' }} />

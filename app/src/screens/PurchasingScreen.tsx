@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { useBackStep } from '../lib/backStep';
 import { View } from 'react-native';
@@ -448,6 +449,7 @@ function CostAndPrice({ client, canEdit }: { client: OdooClient; canEdit: boolea
         return (
           <Card key={p.productId} testID={`price-${p.productId}`}>
             <Title>{p.name}</Title>
+            <Action label="Open this part" onPress={() => router.push({ pathname: '/product/[id]', params: { id: String(p.productId) } })} testID={`price-open-${p.productId}`} />
             <Meta>{`Margin ${marginPercent(toCents(c) ?? p.costCents, toCents(pr) ?? p.priceCents)}%${p.lastPaidCents ? ` · last paid ${money(p.lastPaidCents)}` : ''}`}</Meta>
             {canEdit ? (
               <>
