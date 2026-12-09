@@ -15,6 +15,18 @@ export function setPretendOffline(on: boolean) {
   listeners.forEach((l) => l());
 }
 
+let oldRoute = false;
+
+/** When on, calls use the older /jsonrpc route even where /json/2 works, to compare the two. */
+export function oldRouteForced(): boolean {
+  return oldRoute;
+}
+
+export function setOldRouteForced(on: boolean) {
+  oldRoute = on;
+  listeners.forEach((l) => l());
+}
+
 export function onDevFlags(l: () => void): () => void {
   listeners.add(l);
   return () => listeners.delete(l);

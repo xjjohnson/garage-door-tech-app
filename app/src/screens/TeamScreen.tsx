@@ -167,6 +167,7 @@ function AppsFound() {
     <Text style={styles.meta} testID="team-apps">
       {found.length ? `Found in your Odoo: ${found.join(', ')}.` : 'No Field Service, Sales, Invoicing or products found in your Odoo for this account.'}
       {client?.session.apps.products ? ' Import your Odoo prices on the Price sheet.' : ''}
+      {client && client.session.route === 'jsonrpc' ? " This sign-in uses Odoo's older connection. If you signed in with a password, make an API key in Odoo (your name, My Preferences, Account Security, New API Key) and sign in with it." : ''}
     </Text>
   );
 }

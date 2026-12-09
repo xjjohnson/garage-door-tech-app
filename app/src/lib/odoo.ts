@@ -13,7 +13,8 @@ import { keyPaused, noteKeyAccepted, noteKeyRejected, PAUSED_MESSAGE, WRONG_KEY 
 import { addressParts } from './geocode';
 import type { CustomerFields } from './customers';
 import type { OdooPartner } from './customerSync';
-import { flakyDrop, pretendOffline, SLOW_MS, weakSignal } from './devFlags';
+import { flakyDrop, oldRouteForced, pretendOffline, SLOW_MS, weakSignal } from './devFlags';
+import { toJson2 } from './odooArgs';
 import { log } from './log';
 import { fillRegion, regionVals } from './odooRegion';
 import { Appointment } from './schedule';
@@ -50,7 +51,11 @@ export interface OdooSession extends OdooLogin {
   apps: OdooApps;
   /** Optional fields product.product has here (sale_ok, default_code). */
   productFields: string[];
+  /** Which Odoo route this sign-in uses: `json2` (Odoo 19+, API key) or the older `jsonrpc` (a password, or an older Odoo). Chosen at sign-in, for this session only. */
+  route?: Route;
 }
+
+export type Route = 'json2' | 'jsonrpc';
 
 export interface OdooApps {
   /** Products (product.product), from Sales, Invoicing or Inventory. */
@@ -137,12 +142,57 @@ async function rpc(fetchFn: Fetch, url: string, service: string, method: string,
   }
 }
 
+/** The Developer screen's test switches: pretend offline, slow and dropped calls. Throws to look like a lost connection. */
+async function devGate() {
+  if (pretendOffline()) throw new Error('Pretend offline is on (Developer screen).');
+  if (weakSignal() === 'slow') await new Promise((r) => setTimeout(r, SLOW_MS));
+  if (flakyDrop()) throw new Error('Weak signal test: this call was dropped (Developer screen).');
+}
+
+/** Sent back by a /json/2 call that Odoo refused before running anything (HTTP 422): the caller sends that one call the old way. */
+export const RETRY_OLD_WAY = Symbol('retry-old-way');
+
+/**
+ * One call on Odoo's /json/2 route: POST /json/2/<model>/<method>, the API key
+ * as a bearer token, named arguments in the body. Answers are plain JSON, and
+ * errors are HTTP 4xx/5xx with a JSON body. Never retried: a timeout or a 5xx
+ * may mean the call already ran.
+ */
+async function json2Once(fetchFn: Fetch, url: string, db: string, key: string, path: string, body: Record<string, unknown>): Promise<unknown | typeof RETRY_OLD_WAY> {
+  let res;
+  try {
+    await devGate();
+    res = await fetchFn(`${url}/json/2/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `bearer ${key}`, 'X-Odoo-Database': db, 'User-Agent': 'Johnsons' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new OdooError("Couldn't reach Odoo. Check the address and the phone's internet.", 'network');
+  }
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    if (res.ok) throw new OdooError("That address doesn't look like an Odoo server.", 'network');
+    throw new OdooError(`Odoo answered with an error (${res.status}). Check the address.`, 'network');
+  }
+  if (res.ok) return data;
+  if (res.status === 401) throw new OdooError(WRONG_KEY, 'login');
+  if (res.status === 422) return RETRY_OLD_WAY;
+  const e = (data ?? {}) as { name?: string; message?: string };
+  let msg = e.message || `Odoo answered with an error (${res.status}).`;
+  // Unknown model or method: keep the wording the app looks for when an Odoo app isn't installed.
+  if (res.status === 404 && !/(doesn.t|does not) exist/i.test(msg)) msg = `Object ${path.split('/')[0]} doesn't exist`;
+  if (/database .* does not exist/i.test(msg)) throw new OdooError("That database name isn't on this Odoo.", 'login');
+  if (res.status >= 500 && !e.message) throw new OdooError(`Odoo answered with an error (${res.status}). Check the address.`, 'network');
+  throw new OdooError(msg, 'server');
+}
+
 async function rpcOnce(fetchFn: Fetch, url: string, service: string, method: string, args: unknown[]): Promise<unknown> {
   let res;
   try {
-    if (pretendOffline()) throw new Error('Pretend offline is on (Developer screen).');
-    if (weakSignal() === 'slow') await new Promise((r) => setTimeout(r, SLOW_MS));
-    if (flakyDrop()) throw new Error('Weak signal test: this call was dropped (Developer screen).');
+    await devGate();
     res = await fetchFn(`${url}/jsonrpc`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -191,9 +241,30 @@ export class OdooClient {
   static async signIn(fetchFn: Fetch, login: OdooLogin, secret: string, now: () => number = Date.now): Promise<OdooClient> {
     const url = cleanUrl(login.url);
     if (!url || !login.db.trim() || !login.login.trim() || !secret) throw new OdooError('Fill in the address, database, email and password or API key.', 'login');
-    const uid = await rpc(fetchFn, url, 'common', 'authenticate', [login.db.trim(), login.login.trim(), secret, {}]);
-    if (typeof uid !== 'number' || uid <= 0) throw new OdooError('Wrong email, password or API key.', 'login');
-    const base = { url, db: login.db.trim(), login: login.login.trim(), uid };
+    const db = login.db.trim();
+    const email = login.login.trim();
+    // Odoo 19+ takes an API key on /json/2 with no separate sign-in. A password, an older Odoo, or any trouble on that route means the older /jsonrpc sign-in, for this session.
+    let route: Route = 'jsonrpc';
+    let uid: unknown = null;
+    if (!oldRouteForced()) {
+      try {
+        const ctx = await json2Once(fetchFn, url, db, secret, 'res.users/context_get', {});
+        if (ctx && ctx !== RETRY_OLD_WAY && typeof ctx === 'object' && !Array.isArray(ctx)) {
+          const known = (ctx as { uid?: unknown }).uid;
+          const found = typeof known === 'number' ? known : ((await json2Once(fetchFn, url, db, secret, 'res.users/search_read', { domain: [['login', '=ilike', email]], fields: ['id'], limit: 1 })) as { id?: number }[] | typeof RETRY_OLD_WAY);
+          const id = typeof found === 'number' ? found : Array.isArray(found) ? found[0]?.id : undefined;
+          if (typeof id === 'number' && id > 0) {
+            route = 'json2';
+            uid = id;
+          }
+        }
+      } catch {
+        // Not usable here: fall through to the older sign-in, which gives the real error if the key is wrong.
+      }
+    }
+    if (route === 'jsonrpc') uid = await rpc(fetchFn, url, 'common', 'authenticate', [db, email, secret, {}]);
+    if (typeof uid !== 'number' || uid <= 0) throw new OdooError(WRONG_KEY, 'login');
+    const base = { url, db, login: email, uid, route };
     const blank: OdooSession = { ...base, name: '', kind: 'none', me: uid, fsm: false, assignField: 'user_ids', fields: [], apps: NO_APPS, productFields: [] };
     const probe = new OdooClient(fetchFn, blank, secret, now);
     const me = (await probe.call('res.users', 'read', [[uid]], { fields: ['name', 'partner_id'] })) as { name?: string; partner_id?: unknown }[];
@@ -230,10 +301,31 @@ export class OdooClient {
   call(model: string, method: string, args: unknown[], kwargs: Record<string, unknown> = {}): Promise<unknown> {
     const s = this.session;
     const started = Date.now();
-    const done = (ok: boolean) => noteCall({ t: started, model, method, ms: Date.now() - started, ok });
+    let route: Route = 'jsonrpc';
+    const done = (ok: boolean) => noteCall({ t: started, model, method, ms: Date.now() - started, ok, route });
     // After the key was refused twice in a row, nothing more goes to Odoo until a fresh sign-in; the queues keep their items.
     if (keyPaused()) return Promise.reject(new OdooError(PAUSED_MESSAGE, 'login'));
-    return rpc(this.fetchFn, s.url, 'object', 'execute_kw', [s.db, s.uid, this.secret, model, method, args, kwargs]).then(
+    const j = s.route === 'json2' && !oldRouteForced() ? toJson2(model, method, args, kwargs) : null;
+    const send = async (): Promise<unknown> => {
+      if (j) {
+        const name = `${model}.${method}`;
+        let r: unknown | typeof RETRY_OLD_WAY;
+        try {
+          r = await json2Once(this.fetchFn, s.url, s.db, this.secret, j.path, j.body);
+        } catch (e) {
+          log.warn('odoo', `${name} (json/2) failed: ${e instanceof Error ? e.message : String(e)}`);
+          throw e;
+        }
+        if (r !== RETRY_OLD_WAY) {
+          route = 'json2';
+          log.info('odoo', `${name} ok (json/2)`);
+          return j.unwrapCreate && Array.isArray(r) ? r[0] : r;
+        }
+        log.info('odoo', `${name}: Odoo refused the json/2 arguments, sending this call the old way`);
+      }
+      return rpc(this.fetchFn, s.url, 'object', 'execute_kw', [s.db, s.uid, this.secret, model, method, args, kwargs]);
+    };
+    return send().then(
       (r) => {
         done(true);
         noteKeyAccepted();

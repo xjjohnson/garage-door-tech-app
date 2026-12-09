@@ -10,6 +10,8 @@ export interface TracedCall {
   method: string;
   ms: number;
   ok: boolean;
+  /** json2 or jsonrpc: which Odoo route the call went out on. */
+  route?: string;
 }
 
 export const TRACE_SIZE = 50;
