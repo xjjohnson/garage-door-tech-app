@@ -1,5 +1,5 @@
 import { EMPTY_BUSINESS } from '../lib/invoices';
-import { companyDetails, readSettings, SETTINGS_FILE, writeSettings } from '../lib/odooSettings';
+import { companyAddress, companyDetails, readSettings, SETTINGS_FILE, writeSettings } from '../lib/odooSettings';
 import { clearPending, onQueued, pendingBusiness, queueBusiness } from '../lib/settingsSync';
 
 type Call = [string, string, unknown[], Record<string, unknown>?];
@@ -65,5 +65,15 @@ describe('business details on the Odoo company', () => {
     clearPending(BIZ);
     expect(pendingBusiness()).toBeNull();
     off();
+  });
+});
+
+describe('companyAddress', () => {
+  it('joins the company street, city, state and ZIP, and is empty when Odoo will not say', async () => {
+    const call = jest.fn(async (model: string) =>
+      model === 'res.users' ? [{ company_id: [1, 'Co'] }] : [{ street: '400 Main St', city: 'Kyle', zip: '78640', state_id: [7, 'Texas'] }],
+    );
+    expect(await companyAddress({ call, session: { uid: 2 } } as never)).toBe('400 Main St, Kyle, Texas 78640');
+    expect(await companyAddress({ call: async () => { throw new Error('no'); }, session: { uid: 2 } } as never)).toBe('');
   });
 });

@@ -65,6 +65,18 @@ export async function companyDetails(client: Caller): Promise<{ name: string; ph
   return { name: typeof c?.name === 'string' ? c.name : '', phone: typeof c?.phone === 'string' ? c.phone : '' };
 }
 
+/** The company's address as one line ("400 Main St, Kyle, Texas 78640"), or '' when Odoo has none or won't say. The Dispatch map starts there. */
+export async function companyAddress(client: Caller): Promise<string> {
+  try {
+    const [c] = (await client.call('res.company', 'read', [[await myCompany(client)]], { fields: ['street', 'city', 'zip', 'state_id'] })) as Record<string, unknown>[];
+    const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const state = Array.isArray(c?.state_id) ? t(c.state_id[1]) : '';
+    return [t(c?.street), t(c?.city), [state, t(c?.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  } catch {
+    return '';
+  }
+}
+
 /** Whether two sets of details are the same. */
 export const sameBusiness = (a: Business, b: Business) => ([...Object.keys(EMPTY_BUSINESS), 'textConfirm', 'discounts', 'planHeading', 'paymentsHeading', 'customerTypes', 'useOdooLogo'] as (keyof Business)[]).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 

@@ -103,6 +103,16 @@ describe('geocoding and map links (plain logic)', () => {
   });
 });
 
+describe('the Dispatch map with nothing booked', () => {
+  it('looks at the business address, and draws jobs that need the dispatcher in red', () => {
+    const html = mapHtml('#002D04');
+    expect(html).toContain('map.setView(d.home, 10)');
+    expect(html).toContain('.pin.late');
+    expect(html).toContain('.pin.unassigned');
+    expect(setDataScript({ pins: [{ id: 'need-late-1', lat: 1, lon: 2, label: '!', kind: 'late' }], route: [], fit: true, home: [30, -97] })).toContain('"home":[30,-97]');
+  });
+});
+
 describe('finding addresses that are typed any which way', () => {
   it('splits street, city and ZIP', () => {
     expect(addressParts('400 Northern Flicker St, Austin 78640')).toEqual({ street: '400 Northern Flicker St', city: 'Austin', zip: '78640' });

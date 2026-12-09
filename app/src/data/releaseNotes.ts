@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.8.12',
+    title: 'Dispatch map: starts at your business, shows jobs that need you',
+    changes: ['With nothing booked, the map opens on the business address from Odoo instead of the whole country.', 'New "Show needs you" button: jobs with no tech (? pins) and late jobs (! pins) show in red when they have an address.', 'A plain line under the map says when nothing is booked.'],
+    test: ['Dispatch > Home > Map with no stops: the map is zoomed on the business, with a friendly line under it.', 'Tap Show needs you: Not assigned and Late jobs show as red pins and in the list.'],
+  },
+  {
     release: '0.8.11',
     title: 'Maintenance plans: renewals and visits on plain Odoo',
     changes: ['Follow-ups now lists plans about to end even when Odoo\'s agreements have no notes field (it showed none before).', 'A plan\'s visits are tied to its agreement by the plan name when Odoo\'s repeats have no agreement link, so Pause, Resume and Cancel plan also reach the plan\'s repeating visits.'],
