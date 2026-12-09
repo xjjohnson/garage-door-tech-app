@@ -288,8 +288,14 @@ export async function pushJobChanges(
   const next: OdooSent = { notes: sent.notes, steps: { ...sent.steps }, done: sent.done };
   if (job.notes !== sent.notes) {
     if (has(c, 'description')) {
-      const description = ref.model === 'fsm.order' ? describe({ what: job.what ?? '', notes: job.notes, jobId: job.id } as JobForOdoo) : [job.notes.trim(), jobMarker(job.id)].filter(Boolean).join('\n');
-      await c.call(ref.model, 'write', [[ref.id], { description }]);
+      const build = (notes: string) => (ref.model === 'fsm.order' ? describe({ what: job.what ?? '', notes, jobId: job.id } as JobForOdoo) : [notes.trim(), jobMarker(job.id)].filter(Boolean).join('\n'));
+      // Someone may have changed the description in Odoo since the phone last sent it. Then the phone's
+      // notes go in the order's chatter instead, and Odoo's text stays as it is.
+      if (await odooEditedNotes(c, ref, build(sent.notes))) {
+        await note(c, ref, `Notes from the app, not written over the description because it was changed in Odoo:\n${job.notes.trim() || '(emptied on the phone)'}`);
+      } else {
+        await c.call(ref.model, 'write', [[ref.id], { description: build(job.notes) }]);
+      }
     }
     next.notes = job.notes;
     progress?.({ ...next, steps: { ...next.steps } });
@@ -334,6 +340,20 @@ export async function pushJobChanges(
     next.done = done;
   }
   return next;
+}
+
+const plain = (t: unknown) => (typeof t === 'string' ? t.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : '');
+
+/** True when the order's description in Odoo is no longer what the phone last sent (and isn't empty). A read that fails counts as no. */
+export async function odooEditedNotes(c: Client, ref: OdooJobRef, lastSent: string): Promise<boolean> {
+  try {
+    const [row] = (await c.call(ref.model, 'read', [[ref.id]], { fields: ['description'] })) as { description?: unknown }[];
+    if (!row || !('description' in row)) return false;
+    const now = plain(row.description);
+    return now !== '' && now !== plain(lastSent);
+  } catch {
+    return false;
+  }
 }
 
 /** Field name to label for the fields Odoo requires to close a job; none when this Odoo has no such list. */

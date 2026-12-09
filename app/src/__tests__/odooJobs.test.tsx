@@ -210,6 +210,19 @@ describe('jobs in Odoo (logic)', () => {
     expect(o.calls.filter((x) => x.method === 'action_complete')).toHaveLength(before);
   });
 
+  it('does not write over a description someone changed in Odoo; the phone\'s notes go to the chatter instead', async () => {
+    const o = fakeOdoo();
+    const c = await OdooClient.signIn(o.fetchFn, login, 'k');
+    const ref = await createOdooJob(c, 7, { jobId: 'j1', customer: 'Pat', address: '', phone: '', what: 'Tune-up', notes: 'Gate code 12' });
+    const job = { id: 'j1', what: 'Tune-up', notes: 'Gate code 34', status: 'open' as const, odooJob: ref, odooSent: sentAtCreate('Gate code 12') };
+    o.orders[0].description = 'Office changed this: call first';
+    const sent = await pushJobChanges(c, job);
+    expect(o.orders[0].description).toBe('Office changed this: call first');
+    const notes = o.calls.filter((x) => x.method === 'message_post').map((x) => String(x.kw.body));
+    expect(notes[0]).toMatch(/changed in Odoo[\s\S]*Gate code 34/);
+    expect(sent.notes).toBe('Gate code 34');
+  });
+
   it('sends nothing for a job with nothing recorded, and takes its state now as Odoo\'s', async () => {
     const o = fakeOdoo();
     const c = await OdooClient.signIn(o.fetchFn, login, 'k');
