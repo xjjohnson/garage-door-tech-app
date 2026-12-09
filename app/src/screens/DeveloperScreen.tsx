@@ -13,7 +13,7 @@ import { releaseFrom } from '../lib/buildInfo';
 import { clearLocalCache, CLEAR_CACHE_WARNING } from '../lib/clearCache';
 import { ageLabel, bytesLabel, checkCounts, photoUse, diagnosticsText, filterLog, LogFilter, queueRows, recentProblems, STUCK_MS, storageLabel, UpdateDetails, updateLines } from '../lib/devInfo';
 import { callTrace, clearCallTrace, onCallTrace, slowest } from '../lib/callTrace';
-import { onDevFlags, pretendOffline, setPretendOffline } from '../lib/devFlags';
+import { onDevFlags, oldRouteForced, pretendOffline, setOldRouteForced, setPretendOffline } from '../lib/devFlags';
 import { FEATURE_FLAGS, featureOn, loadFeatureFlags, onFeatureFlags, setFeature } from '../lib/featureFlags';
 import { checkNetwork, NetResult } from '../lib/networkCheck';
 import { useAttachments } from '../lib/useAttachments';
@@ -459,6 +459,23 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
         />
       </View>
       <Text style={styles.meta}>Every Odoo call fails as if there were no signal, until you turn it off or restart.</Text>
+      <View style={styles.switchRow}>
+        <Text style={[styles.label, styles.grow]}>Use old Odoo route</Text>
+        <Switch
+          value={oldRouteForced()}
+          onValueChange={(on) => {
+            setOldRouteForced(on);
+            setFlagTick((n) => n + 1);
+            logger.info('dev', `use old route ${on ? 'on' : 'off'}`);
+          }}
+          accessibilityLabel="Use old Odoo route"
+          testID="dev-old-route"
+          trackColor={{ true: colors.stop, false: colors.info }}
+          thumbColor={colors.bg}
+          style={styles.switch}
+        />
+      </View>
+      <Text style={styles.meta}>{`This sign-in uses ${client?.session.route === 'json2' ? 'Odoo\'s newer route (/json/2)' : 'the older route (/jsonrpc)'}. Turn this on to send calls the old way, to compare. Applies to calls and the next sign-in, until you turn it off or restart.`}</Text>
 
       <SectionTitle>Network</SectionTitle>
       <View style={styles.row}>
@@ -496,7 +513,7 @@ export function DeveloperScreen({ logger = log, updates = Updates, restart = () 
           {slowest(calls, 3).length ? <Text style={styles.logLine}>Slowest: {slowest(calls, 3).map((c) => `${c.model}.${c.method} ${c.ms} ms`).join(' · ')}</Text> : null}
           {[...calls].reverse().map((c, i) => (
             <Text key={`${c.t}-${i}`} style={[styles.logLine, !c.ok && styles.logError, c.ms > 3000 && styles.logWarn]}>
-              {stamp(c.t)} {c.model}.{c.method} {c.ms} ms{c.ok ? '' : ' failed'}
+              {stamp(c.t)} {c.model}.{c.method} {c.ms} ms{c.route ? ` [${c.route}]` : ''}{c.ok ? '' : ' failed'}
             </Text>
           ))}
         </View>
