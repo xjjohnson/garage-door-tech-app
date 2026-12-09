@@ -30,6 +30,10 @@ export interface Customer {
   odooId?: number;
   /** `updatedAt` as of the last sync with Odoo; a later updatedAt means the phone has changes to send. */
   syncedAt?: number;
+  /** What Odoo had for the five fields at the last sync; a phone edit is checked against it, so a change made in Odoo meanwhile is never overwritten silently. Missing on older rows (read as unknown: sent as before). */
+  odooSnap?: CustomerFields;
+  /** Set when the phone and Odoo both changed the same field: nothing is sent until the tech picks Keep mine or Use Odoo's. */
+  needsLook?: { fields: (keyof CustomerFields)[]; odoo: CustomerFields };
 }
 
 export type CustomerFields = Pick<Customer, 'name' | 'phone' | 'email' | 'address' | 'notes'>;
@@ -163,6 +167,22 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+const FIELD_KEYS: (keyof CustomerFields)[] = ['name', 'phone', 'email', 'address', 'notes'];
+
+function parseFields(v: unknown): CustomerFields | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  return { name: str(o.name), phone: str(o.phone), email: str(o.email), address: str(o.address), notes: str(o.notes) };
+}
+
+function parseLook(v: unknown): Customer['needsLook'] | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as { fields?: unknown; odoo?: unknown };
+  const odoo = parseFields(o.odoo);
+  const fields = Array.isArray(o.fields) ? o.fields.filter((k): k is keyof CustomerFields => FIELD_KEYS.includes(k as keyof CustomerFields)) : [];
+  return odoo && fields.length ? { fields, odoo } : null;
+}
+
 /** Reads the saved list; anything that isn't a customer is dropped. */
 export function parseCustomers(raw: string | null | unknown[]): Customer[] {
   let data: unknown = raw;
@@ -191,6 +211,8 @@ export function parseCustomers(raw: string | null | unknown[]): Customer[] {
       updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : createdAt,
       ...(typeof c.odooId === 'number' && c.odooId > 0 ? { odooId: c.odooId } : {}),
       ...(typeof c.syncedAt === 'number' ? { syncedAt: c.syncedAt } : {}),
+      ...(parseFields(c.odooSnap) ? { odooSnap: parseFields(c.odooSnap)! } : {}),
+      ...(parseLook(c.needsLook) ? { needsLook: parseLook(c.needsLook)! } : {}),
     });
   }
   return out;

@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { customerName } from '../lib/customers';
+import { keepMine, takeOdoos } from '../lib/customerSync';
+import { useCustomers } from '../lib/useCustomers';
 import { invoiceLabel } from '../lib/invoices';
 import { acceptedLabel, MODE_LABEL } from '../lib/jobs';
 import { log } from '../lib/log';
@@ -26,6 +28,8 @@ export function WaitingScreen() {
   const { status, client } = useOdoo();
   const items = usePendingItems();
   const syncCustomers = useCustomerSync();
+  const { apply } = useCustomers();
+  const looks = items.customers.filter((c) => c.needsLook);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const online = status === 'signedIn' && !!client;
@@ -91,8 +95,28 @@ export function WaitingScreen() {
           />
         ))}
       </Group>
+      <Group title="Needs a look" testID="waiting-looks">
+        {looks.map((c) => {
+          const f = c.needsLook!.fields;
+          return (
+            <View key={c.id} style={styles.item} testID={`waiting-look-${c.id}`}>
+              <Text style={styles.title}>{customerName(c)}</Text>
+              <Text style={styles.meta}>Odoo changed this too, so nothing was sent. Pick one.</Text>
+              {f.map((k) => (
+                <Text key={k} style={styles.detail}>{`${k}: this phone "${c[k]}" · Odoo "${c.needsLook!.odoo[k]}"`}</Text>
+              ))}
+              <Pressable onPress={() => apply((all) => all.map((x) => (x.id === c.id ? keepMine(x) : x)))} accessibilityRole="button" testID={`waiting-keep-${c.id}`} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+                <Text style={styles.buttonText}>Keep mine</Text>
+              </Pressable>
+              <Pressable onPress={() => apply((all) => all.map((x) => (x.id === c.id ? takeOdoos(x, Date.now()) : x)))} accessibilityRole="button" testID={`waiting-useodoo-${c.id}`} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+                <Text style={styles.buttonText}>Use Odoo's</Text>
+              </Pressable>
+            </View>
+          );
+        })}
+      </Group>
       <Group title="Customers" testID="waiting-customers">
-        {items.customers.map((c) => (
+        {items.customers.filter((c) => !c.needsLook).map((c) => (
           <Row
             key={c.id}
             testID={`waiting-customer-${c.id}`}

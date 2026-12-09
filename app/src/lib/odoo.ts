@@ -108,6 +108,18 @@ export function cleanUrl(url: string): string {
   return u;
 }
 
+/** True for plain http:// to an address outside this phone's own network: a public host must use https. */
+export function insecurePublicHost(url: string): boolean {
+  const m = url.match(/^http:\/\/([^/:]+)/i);
+  if (!m) return false;
+  const h = m[1].toLowerCase();
+  if (h === 'localhost' || /\.(local|lan|internal|home|localdomain)$/.test(h) || !h.includes('.')) return false;
+  const ip = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!ip) return true;
+  const [a, b] = [Number(ip[1]), Number(ip[2])];
+  return !(a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254));
+}
+
 /** The database name an odoo.com address usually uses: "acme" for acme.odoo.com. */
 export function guessDb(url: string): string {
   const m = cleanUrl(url).match(/^https?:\/\/([^./]+)\.odoo\.com$/i);
@@ -229,6 +241,8 @@ const PARTNER_OPTIONAL = ['customer_rank', 'mobile', 'partner_latitude', 'partne
 const PRODUCT_OPTIONAL = ['sale_ok', 'default_code', 'categ_id', 'type', 'description_sale', 'display_name'];
 const ORDER_OPTIONAL = ['scheduled_date_start', 'date_start', 'description', 'todo', 'stage_id', 'date_end', 'scheduled_duration', 'template_id', 'type', 'category_ids', 'request_early', 'request_late', 'vehicle_id', 'sequence', 'dayroute_id'];
 
+const READ_METHODS = new Set(['search_read', 'read', 'search', 'search_count', 'fields_get', 'name_search', 'default_get']);
+
 export class OdooClient {
   constructor(
     private readonly fetchFn: Fetch,
@@ -241,6 +255,7 @@ export class OdooClient {
   static async signIn(fetchFn: Fetch, login: OdooLogin, secret: string, now: () => number = Date.now): Promise<OdooClient> {
     const url = cleanUrl(login.url);
     if (!url || !login.db.trim() || !login.login.trim() || !secret) throw new OdooError('Fill in the address, database, email and password or API key.', 'login');
+    if (insecurePublicHost(url)) throw new OdooError('That address starts with http://. Use https:// so your key is not sent in the open.', 'login');
     const db = login.db.trim();
     const email = login.login.trim();
     // Odoo 19+ takes an API key on /json/2 with no separate sign-in. A password, an older Odoo, or any trouble on that route means the older /jsonrpc sign-in, for this session.
@@ -325,7 +340,10 @@ export class OdooClient {
       }
       return rpc(this.fetchFn, s.url, 'object', 'execute_kw', [s.db, s.uid, this.secret, model, method, args, kwargs]);
     };
-    return send().then(
+    // A read that got a web page instead of Odoo's answer (a captive Wi-Fi page) is asked once more; a write never is.
+    const readOnly = READ_METHODS.has(method);
+    const attempt = () => send().catch((e) => (readOnly && e instanceof OdooError && e.kind === 'network' && /doesn't look like an Odoo server/.test(e.message) ? send() : Promise.reject(e)));
+    return attempt().then(
       (r) => {
         done(true);
         noteKeyAccepted();

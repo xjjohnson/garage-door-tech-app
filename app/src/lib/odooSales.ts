@@ -123,13 +123,28 @@ async function prepare(client: OdooClient, lines: QuoteLine[], links: Record<str
 /** The order's customer reference: the tier first ("Better · 12 Elm St"), so reports can tell which option sold. */
 export const orderRef = (tierLabel: string, address: string) => [tierLabel, address.trim()].filter(Boolean).join(' · ');
 
+/** Marks an order as made by this phone's request, in its Source Document. */
+export const ORDER_MARK = 'Johnsons';
+
 /** Sends the option the customer picked as a confirmed sales order. */
 export async function sendOrder(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, shipId?: number, requestId?: string): Promise<OdooRef> {
   const order_line = (await prepare(client, lines, links, 'product_uom_qty')).map((v) => [0, 0, v]);
   const vals = { partner_id: partnerId, client_order_ref: ref || false, ...(shipId ? { partner_shipping_id: shipId } : {}), order_line };
   // With the add-on the request id makes a resend after a lost reply return the first order instead of a second one.
-  const id = requestId && addonHas('request_ids') ? await createOnce(client, 'sale.order', requestId, vals) : ((await client.call('sale.order', 'create', [vals])) as number);
-  await client.call('sale.order', 'action_confirm', [[id]]);
+  let id: number;
+  if (requestId && addonHas('request_ids')) {
+    id = await createOnce(client, 'sale.order', requestId, vals);
+  } else if (requestId) {
+    // Without the add-on: the phone's own id goes in the order's Source Document, and an order already carrying it is reused, so a lost reply then a resend makes one order.
+    const origin = `${ORDER_MARK} ${requestId}`;
+    const there = (await client.call('sale.order', 'search', [[['origin', '=', origin]]], { limit: 1 })) as number[];
+    id = there[0] ?? ((await client.call('sale.order', 'create', [{ ...vals, origin }])) as number);
+  } else {
+    id = (await client.call('sale.order', 'create', [vals])) as number;
+  }
+  const [state] = (await client.call('sale.order', 'read', [[id]], { fields: ['state'] })) as { state?: string }[];
+  // An order that was already confirmed (found again after a lost reply) is not confirmed twice.
+  if (!state?.state || state.state === 'draft' || state.state === 'sent') await client.call('sale.order', 'action_confirm', [[id]]);
   const [row] = (await client.call('sale.order', 'read', [[id]], { fields: ['name'] })) as { name?: string }[];
   return { id, name: row?.name ?? `#${id}` };
 }
