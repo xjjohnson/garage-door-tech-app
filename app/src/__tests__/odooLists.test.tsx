@@ -184,7 +184,8 @@ describe('Odoo lists on Sales', () => {
 
     await fireEvent.press(screen.getByTestId('odoo-row-3'));
     await settle();
-    expect(screen.getByTestId('odoo-record')).toHaveTextContent(/2 springs × 2/);
+    expect(screen.getByTestId('odoo-record')).toHaveTextContent(/2 springs/);
+    expect(screen.getByTestId('odoo-record-line-0')).toHaveTextContent(/2 × \$/);
     expect(screen.getByTestId('odoo-record-owed')).toHaveTextContent('$398');
     await fireEvent.press(screen.getByTestId('odoo-record-email'));
     await settle();
