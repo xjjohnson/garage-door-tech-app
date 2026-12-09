@@ -15,3 +15,16 @@ config.resolver.blockList = [
 ];
 
 module.exports = config;
+
+// Web screen review only (app/scripts/web-review): expo-sqlite's web build needs a
+// .wasm file that is not shipped, and the app already works without a local database,
+// so the review swaps it for an empty stub. Does nothing unless WEB_STUB is set.
+if (process.env.WEB_STUB) {
+  const original = config.resolver.resolveRequest;
+  config.resolver.resolveRequest = (context, name, platform) =>
+    name === 'expo-sqlite'
+      ? { type: 'sourceFile', filePath: path.join(__dirname, 'scripts/web-review/sqlite-stub.js') }
+      : original
+        ? original(context, name, platform)
+        : context.resolveRequest(context, name, platform);
+}
