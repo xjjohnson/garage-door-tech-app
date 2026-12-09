@@ -17,6 +17,7 @@ import { FollowUpSettings, warrantyFor, Warranty } from './followups';
 import { Invoice, invoiceNo, trackKey } from './invoices';
 import type { OdooClient } from './odoo';
 import { createOnce } from './addonCreate';
+import { ensureLot } from './odooSerials';
 
 type Caller = Pick<OdooClient, 'call'>;
 
@@ -26,6 +27,8 @@ export interface EquipmentItem {
   name: string;
   /** The Odoo product it was sold as. */
   productId?: number;
+  /** The serial number the tech typed for this unit; goes to the equipment's Serial # when Odoo has it, and is always written in the notes. */
+  serial?: string;
   /** The lines the app writes in the notes. */
   lines: string[];
   /** The same warranty as real dates (ISO days), written to the add-on's warranty fields when it is installed. */
@@ -88,6 +91,8 @@ export function mergeNotes(existing: string, item: Pick<EquipmentItem, 'key' | '
 export interface EquipmentReady {
   htmlNotes: boolean;
   product: boolean;
+  /** This Odoo's equipment has a Serial # (OCA fieldservice_equipment_stock: lot_id, a stock lot). */
+  lot?: boolean;
   /** Real warranty date fields found; absent or empty means the notes text is all there is. */
   dates?: WarrantyFields;
 }
@@ -97,7 +102,7 @@ export async function equipmentReady(client: Caller): Promise<EquipmentReady | n
   try {
     const f = (await client.call('fsm.equipment', 'fields_get', [], { attributes: ['type', 'readonly'] })) as Record<string, { type?: string; readonly?: boolean }>;
     if (!f.location_id || !f.name) return null;
-    return { htmlNotes: f.notes?.type === 'html', product: !!f.product_id, dates: warrantyFieldsIn(f) };
+    return { htmlNotes: f.notes?.type === 'html', product: !!f.product_id, lot: f.lot_id?.type === 'many2one', dates: warrantyFieldsIn(f) };
   } catch {
     return null;
   }
@@ -129,14 +134,17 @@ export async function sendEquipment(client: Caller, locationId: number, items: E
     // an older build) is taken over rather than made again, which Odoo refuses ("Equipment name already exists").
     const sameName = (r: { name?: unknown }) => typeof r.name === 'string' && r.name.trim().toLowerCase() === item.name.trim().toLowerCase();
     const match = there.find((r) => notesOf(r).includes(marker(item.key))) ?? there.find((r) => sameName(r) && !notesOf(r).includes(START));
+    // The serial goes to the equipment's own Serial # when this Odoo has one (and the part is a product); the notes always carry it.
+    const lotId = ready.lot && item.serial && item.productId ? await ensureLot(client, item.productId, item.serial) : null;
+    const lotVals = lotId ? { lot_id: lotId, ...(ready.product ? { product_id: item.productId } : {}) } : {};
     const text = mergeNotes(match ? notesOf(match) : '', item);
     const notes = ready.htmlNotes ? toHtml(text) : text;
     if (match) {
-      await client.call('fsm.equipment', 'write', [[match.id], { notes, ...warrantyVals(item, ready.dates) }]);
+      await client.call('fsm.equipment', 'write', [[match.id], { notes, ...lotVals, ...warrantyVals(item, ready.dates) }]);
       ids.push(match.id);
     } else {
       const make = async (name: string, requestId: string) => {
-        const vals = { name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...warrantyVals(item, ready.dates) };
+        const vals = { name, location_id: locationId, notes, ...(ready.product && item.productId ? { product_id: item.productId } : {}), ...lotVals, ...warrantyVals(item, ready.dates) };
         // With the add-on the item's own key is the request id, so a resend after a lost reply never makes two.
         return addonHas('request_ids') ? await createOnce(client, 'fsm.equipment', requestId, vals) : ((await client.call('fsm.equipment', 'create', [vals])) as number);
       };
@@ -208,12 +216,15 @@ export function soldEquipment(inv: Pick<Invoice, 'id' | 'number' | 'odoo' | 'lin
     const lineW = own === undefined ? wFor : warrantyFor({ ...(inv as Invoice), warranty: { ...inv.warranty, partsMonths: own } }, settings);
     const lineWarranty = own === undefined ? warranty : warrantyLines(lineW, invoiceNo(inv));
     const units = Math.min(MAX_PER_LINE, Math.max(1, Math.round(l.qty ?? 1)));
+    const serials = (inv.warranty?.serials?.[trackKey(l)] ?? '').split(',').map((x) => x.trim());
     for (let u = 0; u < units; u++) {
+      const serial = serials[u] || (units === 1 ? serials[0] : '') || undefined;
       out.push({
         key: `${inv.id}:${i}:${u}`,
         name: units > 1 ? `${l.label} ${u + 1}` : l.label,
         ...(l.productId ? { productId: l.productId } : {}),
-        lines: [`Sold: ${dateOf(inv.createdAt)} (invoice ${invoiceNo(inv)})`, ...lineWarranty],
+        ...(serial ? { serial } : {}),
+        lines: [`Sold: ${dateOf(inv.createdAt)} (invoice ${invoiceNo(inv)})`, ...(serial ? [`Serial: ${serial}`] : []), ...lineWarranty],
         ...(realWarranty(lineW) ? { warranty: realWarranty(lineW) } : {}),
       });
     }

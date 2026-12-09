@@ -1,5 +1,6 @@
 import { addressParts } from '../lib/geocode';
 import { descriptionHtml } from '../lib/odooJobs';
+import { filterGroups } from '../screens/ManagementScreen';
 import { runSetupCheck } from '../lib/setupCheck';
 
 describe('browser test fixes', () => {
@@ -18,5 +19,12 @@ describe('browser test fixes', () => {
     const old = (await runSetupCheck(mk('17.0'))).find((r) => r.id === 'version');
     expect(old?.state).toBe('warn');
     expect((await runSetupCheck(mk(null))).find((r) => r.id === 'version')).toBeUndefined();
+  });
+
+  it('the Management search keeps only matching settings', () => {
+    const groups = [{ title: 'Money', items: [{ id: 'a', label: 'Payment terms', detail: '' }, { id: 'b', label: 'Roles', detail: 'Who sees what' }] }];
+    expect(filterGroups(groups as never, 'terms')[0]!.items.map((i) => i.id)).toEqual(['a']);
+    expect(filterGroups(groups as never, 'zzz')).toEqual([]);
+    expect(filterGroups(groups as never, '  ')).toBe(groups);
   });
 });

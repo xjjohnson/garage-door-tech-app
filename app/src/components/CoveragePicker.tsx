@@ -1,5 +1,5 @@
 import { Pressable, View } from 'react-native';
-import { Text } from './AppText';
+import { Text, TextInput } from './AppText';
 import { ChipOption, ChipRow } from './controls';
 import { FollowUpSettings, partWarranties, warrantyFor } from '../lib/followups';
 import { DAY } from '../lib/followups';
@@ -48,6 +48,10 @@ export function CoveragePicker({ invoice, settings, onChange }: { invoice: Invoi
     const { [key]: _gone, ...rest } = invoice.warranty?.partMonths ?? {};
     onChange({ warranty: { partMonths: rest } });
   };
+  const setSerial = (key: string, text: string) => {
+    const { [key]: _gone, ...rest } = invoice.warranty?.serials ?? {};
+    onChange({ warranty: { serials: text.trim() ? { ...rest, [key]: text } : rest } });
+  };
   return (
     <View style={styles.box} testID="invoice-coverage">
       <Text style={styles.title}>Warranty on this job</Text>
@@ -83,6 +87,19 @@ export function CoveragePicker({ invoice, settings, onChange }: { invoice: Invoi
                     <Text style={styles.hint}>{tracked.includes(key) ? '✓ ' : ''}Keep on the house's equipment in Odoo</Text>
                   </Pressable>
                 ) : null}
+                {on && l.part && tracked.includes(key) ? (
+                  <TextInput
+                    value={invoice.warranty?.serials?.[key] ?? ''}
+                    onChangeText={(t) => setSerial(key, t)}
+                    placeholder={'Serial number (several: separate with commas)'}
+                    placeholderTextColor={colors.muted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    accessibilityLabel={`Serial number for ${l.label}`}
+                    testID={`serial-${i}`}
+                    style={styles.serial}
+                  />
+                ) : null}
               </View>
             );
           })}
@@ -99,6 +116,7 @@ const useStyles = makeStyles(() => ({
   hint: { fontSize: fs(15), color: colors.muted },
   track: { gap: sp(6), marginTop: sp(6) },
   lineBox: { gap: sp(6) },
+  serial: { minHeight: 44, paddingHorizontal: sp(10), borderRadius: rad(10), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card, fontSize: type.body, color: colors.text },
   trackRow: { minHeight: 36, justifyContent: 'center' },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: sp(8), padding: sp(10), borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border },
   lineOn: { backgroundColor: colors.selected, borderColor: colors.selected },

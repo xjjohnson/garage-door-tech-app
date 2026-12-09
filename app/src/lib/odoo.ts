@@ -251,6 +251,9 @@ export class OdooClient {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Calls Odoo refused on /json/2 (422) once: later calls of the same kind go straight the old way, so Odoo's log fills with one refusal, not one per call. */
+  private readonly refused = new Set<string>();
+
   /** The Odoo server's version text (like "19.0"), asked without signing in; null when it can't say. */
   async serverVersion(): Promise<string | null> {
     try {
@@ -330,7 +333,7 @@ export class OdooClient {
     const done = (ok: boolean) => noteCall({ t: started, model, method, ms: Date.now() - started, ok, route });
     // After the key was refused twice in a row, nothing more goes to Odoo until a fresh sign-in; the queues keep their items.
     if (keyPaused()) return Promise.reject(new OdooError(PAUSED_MESSAGE, 'login'));
-    const j = s.route === 'json2' && !oldRouteForced() ? toJson2(model, method, args, kwargs) : null;
+    const j = s.route === 'json2' && !oldRouteForced() && !this.refused.has(`${model}.${method}`) ? toJson2(model, method, args, kwargs) : null;
     const send = async (): Promise<unknown> => {
       if (j) {
         const name = `${model}.${method}`;
@@ -346,6 +349,7 @@ export class OdooClient {
           log.info('odoo', `${name} ok (json/2)`);
           return j.unwrapCreate && Array.isArray(r) ? r[0] : r;
         }
+        this.refused.add(name);
         log.info('odoo', `${name}: Odoo refused the json/2 arguments, sending this call the old way`);
       }
       return rpc(this.fetchFn, s.url, 'object', 'execute_kw', [s.db, s.uid, this.secret, model, method, args, kwargs]);

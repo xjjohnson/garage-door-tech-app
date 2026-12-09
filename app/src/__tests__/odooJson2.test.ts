@@ -142,6 +142,15 @@ describe('/json/2 route', () => {
     expect(s.seen.map((r) => r.url.replace('https://o.test', ''))).toEqual(['/json/2/res.partner/search_count', '/jsonrpc']);
   });
 
+  it('after a 422, the same kind of call goes straight the old way', async () => {
+    const s = server({ status: { 'res.partner/search_count': 422 } });
+    const c = await OdooClient.signIn(s.fetchFn, login, 'K');
+    await c.call('res.partner', 'search_count', [[]]);
+    s.seen.length = 0;
+    await c.call('res.partner', 'search_count', [[]]);
+    expect(s.seen.map((r) => r.url.replace('https://o.test', ''))).toEqual(['/jsonrpc']);
+  });
+
   it('a 500 is an error and is not sent again the old way', async () => {
     const s = server({ status: { 'res.partner/write': 500 } });
     const c = await OdooClient.signIn(s.fetchFn, login, 'K');
