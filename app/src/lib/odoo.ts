@@ -251,6 +251,16 @@ export class OdooClient {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** The Odoo server's version text (like "19.0"), asked without signing in; null when it can't say. */
+  async serverVersion(): Promise<string | null> {
+    try {
+      const v = (await rpc(this.fetchFn, this.session.url, 'common', 'version', [])) as { server_version?: unknown } | null;
+      return typeof v?.server_version === 'string' ? v.server_version : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Signs in and works out which kind of jobs this Odoo has. */
   static async signIn(fetchFn: Fetch, login: OdooLogin, secret: string, now: () => number = Date.now): Promise<OdooClient> {
     const url = cleanUrl(login.url);

@@ -247,7 +247,7 @@ export function DispatchScreen({ now = Date.now, part = 'all' }: { now?: () => n
       {timeline && (part === 'all' || part === 'board') && lanes.length > 0 ? (
         <View style={styles.axis} testID="dispatch-axis">
           {Array.from({ length: Math.floor(axis.span / 2) + 1 }, (_, i) => axis.from + i * 2).map((h) => (
-            <Text key={h} style={[styles.axisText, { left: `${((h - axis.from) / axis.span) * 100}%` }]}>{h % 12 === 0 ? 12 : h % 12}</Text>
+            <Text key={h} style={[styles.axisText, { left: `${((h - axis.from) / axis.span) * 100}%` }]}>{`${h % 12 === 0 ? 12 : h % 12}${h % 24 < 12 ? 'a' : 'p'}`}</Text>
           ))}
         </View>
       ) : null}

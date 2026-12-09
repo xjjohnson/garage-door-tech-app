@@ -89,14 +89,12 @@ export function ProductEditScreen({ productId }: { productId: number }) {
         <View style={{ gap: 6 }} testID="product-taxes">
           {taxes.sale.length > 0 && page.has.has('taxes_id') ? (
             <>
-              <Meta>Sales taxes (Odoo applies them)</Meta>
-              <MultiChipRow options={taxes.sale.map((t) => ({ label: t.name, value: t.id }))} values={form.salesTaxIds} onChange={(v) => set({ salesTaxIds: v })} testID="product-sales-taxes" />
+              <TaxPicker title="Sales taxes (Odoo applies them)" choices={taxes.sale} values={form.salesTaxIds} onChange={(v) => set({ salesTaxIds: v })} testID="product-sales-taxes" />
             </>
           ) : null}
           {taxes.purchase.length > 0 && page.has.has('supplier_taxes_id') ? (
             <>
-              <Meta>Purchase taxes</Meta>
-              <MultiChipRow options={taxes.purchase.map((t) => ({ label: t.name, value: t.id }))} values={form.purchaseTaxIds} onChange={(v) => set({ purchaseTaxIds: v })} testID="product-purchase-taxes" />
+              <TaxPicker title="Purchase taxes" choices={taxes.purchase} values={form.purchaseTaxIds} onChange={(v) => set({ purchaseTaxIds: v })} testID="product-purchase-taxes" />
             </>
           ) : null}
         </View>
@@ -134,6 +132,22 @@ export function ProductEditScreen({ productId }: { productId: number }) {
           </View>
         </Dock>
       ) : null}
+    </View>
+  );
+}
+
+/** The chosen taxes in one line, with a Change button that opens the short list; many taxes never push the page down. */
+function TaxPicker({ title, choices, values, onChange, testID }: { title: string; choices: TaxChoice[]; values: number[]; onChange: (v: number[]) => void; testID: string }) {
+  const [open, setOpen] = useState(false);
+  const chosen = choices.filter((t) => values.includes(t.id)).map((t) => t.name);
+  return (
+    <View style={{ gap: 6 }}>
+      <Meta>{title}</Meta>
+      <Row>
+        <Text style={{ flex: 1 }} testID={`${testID}-chosen`}>{chosen.length ? chosen.join(', ') : 'None'}</Text>
+        <Action label={open ? 'Done' : 'Change'} onPress={() => setOpen((o) => !o)} testID={`${testID}-change`} />
+      </Row>
+      {open ? <MultiChipRow options={choices.map((t) => ({ label: t.name, value: t.id }))} values={values} onChange={onChange} testID={testID} /> : null}
     </View>
   );
 }

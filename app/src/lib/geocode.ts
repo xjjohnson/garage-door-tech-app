@@ -70,7 +70,7 @@ export function addressParts(address: string): { street: string; city: string; z
   const noZip = last ? address.slice(0, last.index) + address.slice((last.index ?? 0) + last[0].length) : address;
   const clean = (t: string) => t.replace(/\b(TX|Texas|USA|US)\b\.?/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
   const parts = noZip.split(',').map(clean).filter(Boolean);
-  if (parts.length >= 2) return { street: parts[0], city: parts.slice(1).join(' '), zip };
+  if (parts.length >= 2) return { street: parts[0], city: parts.slice(1).join(', '), zip };
   // No commas: the street ends at its suffix (St, Blvd, Dr...), the rest is the city.
   const one = parts[0] ?? '';
   const m = one.match(/^(.*?\b(?:st|street|rd|road|dr|drive|ave|avenue|blvd|boulevard|ln|lane|ct|court|cir|circle|way|trl|trail|pkwy|parkway|hwy|highway|pl|place|loop|cv|cove|ter|terrace|path|run|pass|bend)\.?)\s+(.+)$/i);

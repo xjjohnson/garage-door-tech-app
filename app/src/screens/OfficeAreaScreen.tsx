@@ -143,6 +143,8 @@ function MoneyFront({ client, open, now, groups, home }: { client: OdooClient; o
   const styles = useStyles();
   const limits = useLimits();
   const [term, setTerm] = useState('');
+  const care = useBadges().office;
+  const careMenu: MenuGroup<OfficeTab>[] = [{ title: 'Customers to look after', items: [...(care.cameBack > 0 ? [{ id: 'cameback' as const, label: LABELS.cameback, detail: 'The same house again soon', badge: care.cameBack }] : []), ...(care.complaints > 0 ? [{ id: 'complaints' as const, label: LABELS.complaints, detail: 'To-dos on customers', badge: care.complaints }] : [])] }];
   const board = usePageRows(async () => {
     const [overdue, toInvoice, quotes, unpaid] = await Promise.all([overdueInvoices(client, limits, now()), ordersToInvoice(client, limits, now()), quotesWaiting(client, now()), unpaidInvoices(client, now())]);
     return { overdue, toInvoice, quotes, unpaid };
@@ -176,7 +178,8 @@ function MoneyFront({ client, open, now, groups, home }: { client: OdooClient; o
         <MoneyResults client={client} rows={found} reload={board.reload} title="Search results" empty="Nothing matches." testID="office-found" />
       ) : (
         <>
-          {next && next.length ? <MoneyResults client={client} rows={next} reload={board.reload} title="Do next" empty="" testID="office-donext" /> : b ? <Note testID="office-donext-empty">Nothing needs doing right now.</Note> : null}
+          {next && next.length ? <MoneyResults client={client} rows={next} reload={board.reload} title="Do next" empty="" testID="office-donext" /> : b ? <Note testID="office-donext-empty">No money to chase right now.</Note> : null}
+          {careMenu[0]!.items.length > 0 ? <SectionMenu groups={careMenu} onPick={open} testID="office-care" rowTestID={(id) => `office-care-${id}`} /> : null}
           {home ? null : <SectionMenu groups={moneyMenu} onPick={open} testID="office-money" rowTestID={(id) => `office-tab-${id}`} />}
         </>
       )}

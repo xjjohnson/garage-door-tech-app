@@ -174,8 +174,12 @@ export function NewJobScreen() {
       ))}
       <TextInput value={phone} onChangeText={setPhone} placeholder="Phone" placeholderTextColor={colors.muted} keyboardType="phone-pad" accessibilityLabel="Phone" testID="new-job-phone" style={styles.input} />
 
-      <Text style={styles.label}>What's wrong</Text>
-      <ChipRow options={kinds.map((t) => ({ label: t, value: t }))} value={what} onChange={setWhat} testID="new-job-what" />
+      {kinds.length > 1 ? (
+        <>
+          <Text style={styles.label}>What's wrong</Text>
+          <ChipRow options={kinds.map((t) => ({ label: t, value: t }))} value={what} onChange={setWhat} testID="new-job-what" />
+        </>
+      ) : null}
 
       <Text style={styles.label}>When</Text>
       <ChipRow

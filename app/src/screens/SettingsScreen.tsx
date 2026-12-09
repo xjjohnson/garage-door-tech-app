@@ -187,7 +187,7 @@ export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAs
         <Text style={styles.value} testID="build-info">
           {buildInfo}
         </Text>
-        {owner ? <Text style={styles.meta}>Update channel: {channel ?? 'none (development)'}</Text> : null}
+        {owner ? <Text style={styles.meta}>Update channel: {channel || 'none (development)'}</Text> : null}
       </Pressable>
       <Action label={checking ? 'Checking...' : 'Check for update'} disabled={checking} onPress={check} testID="settings-check-update" />
       {result ? (

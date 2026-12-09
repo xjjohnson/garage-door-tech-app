@@ -45,6 +45,10 @@ export function ChipRow<T extends string | number>({
   fit?: boolean;
 }) {
   const styles = useStyles();
+  // Many or long labels cannot all fit one phone-wide row without being cut ("Estima…"): let the row scroll instead.
+  const crowded = !!fit && options.reduce((n, o) => n + o.label.length, 0) > 24;
+  scroll = scroll || crowded;
+  fit = fit && !crowded;
   const chips = options.map((o) => (
     <Chip key={String(o.value)} option={o} selected={o.value === value} onPress={() => onChange(o.value)} role="radio" compact={compact} inline={scroll} fit={fit} />
   ));

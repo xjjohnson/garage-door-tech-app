@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBackStep } from '../lib/backStep';
 import { View } from 'react-native';
 import { Text } from '../components/AppText';
@@ -180,7 +180,22 @@ export function Orders({ client }: { client: OdooClient }) {
   const [group, setGroup] = useState<PoGroup>('draft');
   const [open, setOpen] = useState<PoDetail | null>(null);
   const { busy, msg, run, setMsg } = useRun();
-  const load = useCallback(() => listPurchases(client).then(setRows, (e) => setMsg({ text: e instanceof Error ? e.message : String(e), bad: true })), [client, setMsg]);
+  const picked = useRef(false);
+  const load = useCallback(
+    () =>
+      listPurchases(client).then(
+        (r) => {
+          setRows(r);
+          // Open on the first tab that has orders, unless the person already chose one.
+          if (!picked.current) {
+            const first = GROUPS.find((g) => r.some((x) => x.group === g));
+            if (first) setGroup(first);
+          }
+        },
+        (e) => setMsg({ text: e instanceof Error ? e.message : String(e), bad: true }),
+      ),
+    [client, setMsg],
+  );
   useEffect(() => {
     load();
   }, [load]);
@@ -189,7 +204,7 @@ export function Orders({ client }: { client: OdooClient }) {
   const mine = (rows ?? []).filter((r) => r.group === group);
   return (
     <View style={styles.stack} testID="purchasing-orders">
-      <ChipRow scroll options={GROUPS.map((g) => ({ label: `${PO_GROUP_LABEL[g]}${rows ? ` (${rows.filter((r) => r.group === g).length})` : ''}`, value: g }))} value={group} onChange={setGroup} testID="orders-group" compact />
+      <ChipRow scroll options={GROUPS.map((g) => ({ label: `${PO_GROUP_LABEL[g]}${rows ? ` (${rows.filter((r) => r.group === g).length})` : ''}`, value: g }))} value={group} onChange={(g) => { picked.current = true; setGroup(g); }} testID="orders-group" compact />
       <Message msg={msg} testID="orders-message" />
       {!rows ? <Note>Reading purchase orders…</Note> : null}
       {rows && mine.length === 0 ? <Note>No {PO_GROUP_LABEL[group].toLowerCase()} orders.</Note> : null}

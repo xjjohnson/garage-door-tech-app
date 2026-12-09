@@ -135,10 +135,12 @@ export function OdooJobsList({ filter, search, owedJobIds, noInvoiceOnly, now = 
           const chip = workDoneLabel(phoneJob, mine) ?? (started ? 'In progress' : stage);
           const day = when !== undefined ? dayLabel(when, t0) : 'No date';
           const past = when !== undefined && when < startOfDay(t0);
+          // Work that is finished is not overdue: it sits under its own Done heading.
+          const finished = /^(done|completed|complete|paid|cancel)/i.test(stage) || chip === 'Paid' || chip === 'Waiting for payment';
           return [
             {
               key: t.id,
-              heading: layouts.jobsGroup === 'status' ? chip : layouts.jobsGroup === 'day' ? (past ? `Overdue · ${day}` : day) : '',
+              heading: layouts.jobsGroup === 'status' ? chip : layouts.jobsGroup === 'day' ? (past ? `${finished ? 'Done' : 'Overdue'} · ${day}` : day) : '',
               at: when,
               node: wrapRail(
                 styles,
@@ -201,7 +203,7 @@ function groupJobs(styles: ReturnType<typeof useStyles>, items: { key: number; h
       const at = by.get(h)![0]?.at;
       if (at === undefined) return [2, 0];
       const d = startOfDay(at);
-      return d < startOfDay(today) ? [3, -d] : [0, d];
+      return d < startOfDay(today) ? [h.startsWith('Done') ? 4 : 3, -d] : [0, d];
     };
     order.sort((a, b) => rank(a)[0]! - rank(b)[0]! || rank(a)[1]! - rank(b)[1]!);
   }
