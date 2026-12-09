@@ -55,6 +55,8 @@ function fakeOdoo() {
       case 'product.product.create':
         products.push({ id: 50, default_code: (args[0] as { default_code: string }).default_code });
         return reply(50);
+      case 'sale.order.search':
+        return reply([]);
       case 'sale.order.create':
         return reply(700);
       case 'sale.order.action_confirm':
@@ -376,5 +378,29 @@ describe('repeat-safe quotation and invoice saves', () => {
     const option = buildQuote(MATCH, SHEET).options[0];
     await sendOrder(c, 300, option.lines, SHEET.odoo, '12 Oak St', undefined, 'order-j1-better');
     expect(o.calls.some((x) => x.model === 'sale.order' && x.method === 'create')).toBe(true);
+    // The phone's id rides in the Source Document so a resend finds the same order.
+    const made = o.calls.find((x) => x.model === 'sale.order' && x.method === 'create')!.args[0] as { origin?: string };
+    expect(made.origin).toBe('Johnsons order-j1-better');
+  });
+
+  it('reuses an order that already carries the request id instead of making a second one', async () => {
+    const o = fakeOdoo();
+    const c = await OdooClient.signIn(o.fetchFn, login, 'k');
+    const option = buildQuote(MATCH, SHEET).options[0];
+    const base = o.fetchFn;
+    // Odoo already has the order from the first, lost, attempt.
+    const fetchFn: typeof base = async (url, init) => {
+      const p = JSON.parse(init.body).params;
+      if (p.args?.[3] === 'sale.order' && p.args?.[4] === 'search') return { ok: true, status: 200, json: async () => ({ result: [655] }) };
+      if (p.args?.[3] === 'sale.order' && p.args?.[4] === 'read' && p.args?.[5]?.[0]?.[0] === 655 && p.args?.[6]?.fields?.[0] === 'state') return { ok: true, status: 200, json: async () => ({ result: [{ state: 'sale' }] }) };
+      if (p.args?.[3] === 'sale.order' && p.args?.[4] === 'read') return { ok: true, status: 200, json: async () => ({ result: [{ id: 655, name: 'S00099' }] }) };
+      return base(url, init);
+    };
+    const c2 = await OdooClient.signIn(fetchFn, login, 'k');
+    const order = await sendOrder(c2, 300, option.lines, SHEET.odoo, '12 Oak St', undefined, 'order-j1-better');
+    expect(order.id).toBe(655);
+    expect(o.calls.some((x) => x.model === 'sale.order' && x.method === 'create')).toBe(false);
+    expect(o.calls.some((x) => x.model === 'sale.order' && x.method === 'action_confirm')).toBe(false);
+    void c;
   });
 });

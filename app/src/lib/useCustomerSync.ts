@@ -65,6 +65,7 @@ export function useCustomerSync(now: () => number = Date.now) {
         plan.toCreate.length ? `added ${plan.toCreate.length} to Odoo` : '',
         gone.size ? `removed ${plural(gone.size, 'customer')} deleted in Odoo` : '',
         keptNames.length ? `kept ${keptNames.join(', ')} (deleted in Odoo, but has work only on this phone: send or remove it first)` : '',
+        plan.conflicts.length ? `held back ${plural(plan.conflicts.length, 'change')} that Odoo also changed (see Needs a look under Waiting for Odoo)` : '',
         plan.toWrite.length ? `sent ${plural(plan.toWrite.length, 'change')} to Odoo` : '',
       ].filter(Boolean);
       return parts.length ? `Done: ${parts.join(', ')}.` : 'Customers already match Odoo.';
