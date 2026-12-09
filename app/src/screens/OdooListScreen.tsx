@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isAccessDenied } from '../lib/odooPayments';
 import { router } from 'expo-router';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
@@ -71,7 +72,8 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
         }
       } catch (e) {
         if (n !== asked.current) return;
-        setError(message(e));
+        // Odoo's refusal is a wall of group names: say it in plain words.
+        setError(isAccessDenied(e) ? `Your Odoo login can't open ${kind}. Ask the owner to give you the ${kind === 'invoices' ? 'Office' : 'Sales'} role.` : message(e));
         log.warn('odoo', `${kind} list: ${message(e)}`);
       } finally {
         if (n === asked.current) setBusy(false);
@@ -117,7 +119,7 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
       {savedAt ? <Text style={styles.meta}>Saved {formatJobDate(savedAt)} {formatTime(savedAt)}; reading Odoo...</Text> : null}
       {error ? (
         <Text style={styles.error} testID="odoo-list-error">
-          Couldn't read Odoo: {error}
+          {error.startsWith('Your Odoo login') ? error : `Couldn't read Odoo: ${error}`}
         </Text>
       ) : null}
       {rows === null ? <Text style={styles.meta}>Reading Odoo...</Text> : rows.length === 0 ? <Text style={styles.meta} testID="odoo-list-empty">Nothing here.</Text> : <Rows kind={kind} rows={rows} now={now()} openLocal={openLocal} filter={filter} />}

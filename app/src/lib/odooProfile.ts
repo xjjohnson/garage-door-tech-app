@@ -79,7 +79,14 @@ async function readBadges(c: Call, f: Record<string, FieldInfo>, employeeId: num
 export async function loadProfile(c: Call): Promise<Profile | null> {
   const f = await fieldsOf(c, 'hr.employee');
   const want = ['name', 'job_title', 'work_email', 'work_phone', 'mobile_phone', 'category_ids', 'hr_presence_state', 'attendance_state', 'image_128'].filter((k) => k in f);
-  const rows = (await c.call('hr.employee', 'search_read', [[['user_id', '=', c.session.uid]]], { fields: want.length ? want : ['name'], limit: 1 })) as Record<string, unknown>[];
+  let rows: Record<string, unknown>[];
+  try {
+    rows = (await c.call('hr.employee', 'search_read', [[['user_id', '=', c.session.uid]]], { fields: want.length ? want : ['name'], limit: 1 })) as Record<string, unknown>[];
+  } catch (e) {
+    // Without an HR right Odoo only lets people read their public card (no tags, certificates or attendance).
+    if (!/not available for employee public|enough rights|not allowed to access/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    rows = (await c.call('hr.employee.public', 'search_read', [[['user_id', '=', c.session.uid]]], { fields: ['name', 'job_title', 'work_email', 'work_phone', 'mobile_phone', 'hr_presence_state', 'image_128'], limit: 1 })) as Record<string, unknown>[];
+  }
   const r = rows[0];
   if (!r) return null;
   const id = r.id as number;

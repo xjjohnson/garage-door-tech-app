@@ -95,7 +95,10 @@ export function truckFor(trucks: TruckLink[], userName: string): TruckLink | nul
   if (byFirst.length === 1) return byFirst[0];
   const fallback = trucks.find((t) => words(t.name).endsWith(words(DEFAULT_TRUCK)));
   if (fallback) return fallback;
-  return trucks.length === 1 ? trucks[0] : null;
+  // The only truck there is, unless its name is plainly someone else's ("Truck - Administrator").
+  const onlyOne = trucks.length === 1 ? trucks[0]! : null;
+  const generic = (t: TruckLink) => words(t.name).split(' ').every((w) => ['wh', 'stock', 'truck', 'van', 'trucks'].includes(w) || /^\d+$/.test(w));
+  return onlyOne && generic(onlyOne) ? onlyOne : null;
 }
 
 /**

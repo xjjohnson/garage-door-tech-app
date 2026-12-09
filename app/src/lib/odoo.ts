@@ -317,7 +317,8 @@ export class OdooClient {
     if (order) {
       // A worker is a contact; the user's own contact is the worker when "Is a FS Worker" is ticked on it.
       const partnerId = Array.isArray(me[0]?.partner_id) ? (me[0]!.partner_id as number[])[0] : 0;
-      const people = partnerId ? ((await probe.call('fsm.person', 'search_read', [[['partner_id', '=', partnerId]]], { fields: ['name'], limit: 1 })) as { id: number }[]) : [];
+      // A user outside Field Service (a warehouse or office user) may not read workers: they just have no worker link.
+      const people = partnerId ? ((await probe.call('fsm.person', 'search_read', [[['partner_id', '=', partnerId]]], { fields: ['name'], limit: 1 }).catch((e: unknown) => { if (/not allowed to access|access\s?denied|AccessError/i.test(e instanceof Error ? e.message : String(e))) return []; throw e; })) as { id: number }[]) : [];
       const stage = await fieldsOf('fsm.stage');
       return make({ kind: 'oca', me: people[0]?.id ?? 0, fields: ORDER_OPTIONAL.filter((f) => f in order), closedStage: !!stage && 'is_closed' in stage });
     }

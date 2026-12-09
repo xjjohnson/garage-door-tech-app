@@ -8,7 +8,7 @@ import { JOBS_STORAGE_KEY, parseJobs } from '../lib/jobs';
 type Task = Record<string, unknown> & { id: number };
 
 /** A tiny pretend Odoo: two users, a few tasks, Field Service on or off. */
-function fakeOdoo({ fsm = true, assignField = 'user_ids' as 'user_ids' | 'user_id', secret = 'key123', project = true, oca = false, planning = true } = {}) {
+function fakeOdoo({ fsm = true, assignField = 'user_ids' as 'user_ids' | 'user_id', secret = 'key123', project = true, oca = false, planning = true, denyWorkers = false } = {}) {
   const tasks: Task[] = [
     { id: 11, name: 'Broken spring', partner_id: [7, 'Pat Smith'], planned_date_begin: '2026-11-12 15:00:00', date_deadline: false, stage_id: [1, 'New'], description: '<p>Left spring <b>snapped</b></p>', [assignField]: assignField === 'user_ids' ? [2] : [2, 'Justin'], partner_phone: '555-123-4567', fsm_done: false, active: true },
     { id: 12, name: 'Tune-up', partner_id: [8, 'Lee Park'], planned_date_begin: false, date_deadline: '2026-11-14', stage_id: [1, 'New'], description: '', [assignField]: assignField === 'user_ids' ? [] : false, fsm_done: false, active: true },
@@ -46,6 +46,7 @@ function fakeOdoo({ fsm = true, assignField = 'user_ids' as 'user_ids' | 'user_i
     if (model === 'fsm.order' && method === 'fields_get') return reply({ name: {}, location_id: {}, person_id: {}, scheduled_date_start: {}, stage_id: {}, description: {}, todo: {}, date_end: {} });
     if (model === 'fsm.stage' && method === 'fields_get') return reply({ name: {}, is_closed: {} });
     if (model === 'fsm.person' && method === 'search_read') {
+      if (denyWorkers) return error('odoo.exceptions.AccessError', "You are not allowed to access 'Field Service Worker' (fsm.person) records.");
       const d = args[0] as [string, string, unknown][];
       const people = [{ id: 40, name: 'Justin', email: 'j@x.test', partner_id: 90 }, { id: 41, name: 'Sam', email: 's@x.test', partner_id: 91 }];
       return reply(people.filter((p) => d.every(([f, , v]) => f !== 'partner_id' || p.partner_id === v)));
@@ -156,6 +157,12 @@ describe('Odoo (plain logic)', () => {
     expect(c.session).toMatchObject({ kind: 'task', fields: ['date_deadline', 'description'] });
     expect((await c.myTasks()).map((t) => [t.id, t.name])).toEqual([[11, 'Broken spring']]);
     expect(c.canMarkDone).toBe(false);
+  });
+
+  it('signs in a warehouse user who may not read Field Service workers', async () => {
+    const o = fakeOdoo({ oca: true, project: false, denyWorkers: true });
+    const c = await OdooClient.signIn(o.fetchFn, login, 'key123', () => Date.UTC(2026, 10, 12, 17));
+    expect(c.session).toMatchObject({ kind: 'oca', me: 0 });
   });
 
   it('uses community Field Service orders, workers and locations', async () => {
