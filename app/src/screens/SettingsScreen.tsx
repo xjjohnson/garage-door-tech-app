@@ -1,3 +1,4 @@
+import { AppLockRow } from '../components/AppLockRow';
 import { router } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
@@ -175,7 +176,9 @@ export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAs
       <Text style={styles.shareNote}>The app color is set by the owner under Management, then Colors.</Text>
 
       <Caption>This phone</Caption>
+      <AppLockRow />
       <RowGroup>
+        <IconRow icon="users" label="Accounts" detail="Switch between Odoo accounts, like a test copy and live" href="/accounts" testID="settings-accounts" />
         <IconRow icon="book" label="Back up or restore" detail="Save everything to a file, or read one back" href="/backup" testID="settings-backup" last />
       </RowGroup>
 

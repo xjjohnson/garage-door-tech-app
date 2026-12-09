@@ -76,6 +76,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: node app/scripts/check-release.mjs "origin/${{ github.base_ref }}"
 
+      # The repo is public: no keys, tokens or private keys in any file.
+      - name: No secrets in the repo
+        run: node app/scripts/check-secrets.mjs
+
       - name: Spring math tests (Vitest)
         working-directory: spring-calc
         run: |

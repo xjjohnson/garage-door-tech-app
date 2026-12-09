@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Text, TextInput } from './AppText';
@@ -50,6 +51,7 @@ export function OdooSignInForm({ intro = true, testID = 'team-signin' }: { intro
           {error}
         </Text>
       ) : null}
+      {saved ? <Action label="Switch to another saved account" onPress={() => router.push('/accounts')} testID="team-accounts" /> : null}
       <Action label={busy ? 'Signing in...' : 'Sign in to Odoo'} primary disabled={busy} onPress={() => signIn({ url: cleanUrl(url), db, login }, secret)} testID="team-signin-go" />
     </View>
   );
