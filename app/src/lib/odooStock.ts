@@ -769,8 +769,8 @@ export async function receivePurchaseOrder(client: OdooClient, purchaseId: numbe
  * Notes the parts used on a job in the job's order (its chatter), so Odoo
  * shows what came off the truck for it. One note per call.
  */
-export async function postPartsUsed(client: OdooClient, ref: { model: string; id: number }, uses: { name: string; qty: number }[]): Promise<void> {
-  const body = `Parts used from the truck (from the app): ${uses.map((u) => `${u.qty} × ${u.name}`).join(', ')}`;
+export async function postPartsUsed(client: OdooClient, ref: { model: string; id: number }, uses: { name: string; qty: number; serial?: string }[]): Promise<void> {
+  const body = `Parts used from the truck (from the app): ${uses.map((u) => `${u.qty} × ${u.name}${u.serial ? ` (serial ${u.serial})` : ''}`).join(', ')}`;
   await client.call(ref.model, 'message_post', [[ref.id]], { body, message_type: 'comment', subtype_xmlid: 'mail.mt_note' });
 }
 

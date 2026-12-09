@@ -13,6 +13,7 @@ import { startOfDay } from '../lib/schedule';
 import { categoriesOf, categoryName, findByCode, findSupplier, isLow, OTHER_CATEGORY, onOrder, openPurchases, orderLinks, orders, orderText, StockItem, SupplierOrder, supplierNames, TruckLink, unsyncedItems, usedTotals } from '../lib/stock';
 import { useInvoices } from '../lib/useInvoices';
 import { useJobs } from '../lib/useJobs';
+import { scrapPart } from '../lib/odooScrap';
 import { useOdoo } from '../lib/useOdoo';
 import { usePriceSheet } from '../lib/usePriceSheet';
 import { useSchedule } from '../lib/useSchedule';
@@ -119,6 +120,14 @@ export function StockScreen() {
     if (client && draftCount > 0) store.checkOrders(client).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, draftCount]);
+
+  const canScrap = (i: StockItem) => !!client && canAdjust && !!store.truck && i.odooId !== undefined;
+  const scrapOne = (i: StockItem) =>
+    run(`scrap-${i.id}`, async () => {
+      await scrapPart(client!, i.odooId!, 1, store.truck!.locationId);
+      store.scrapped(i.id, 1);
+      return `1 ${i.name} scrapped in Odoo.`;
+    });
 
   const openTrucks = () =>
     client &&
@@ -346,7 +355,7 @@ export function StockScreen() {
           <View key={cat} style={styles.stack}>
             <SectionTitle>{cat}</SectionTitle>
             {list.map((i) => (
-              <Row key={i.id} i={i} unsent={!!store.truck && i.odooId !== undefined && i.onHand !== i.syncedOnHand} readOnly={!canAdjust} onAdjust={(by) => adjust(i.id, by)} onEdit={() => setEditing({ id: i.id, item: { ...i } })} />
+              <Row key={i.id} scrap={canScrap(i) ? () => scrapOne(i) : undefined} i={i} unsent={!!store.truck && i.odooId !== undefined && i.onHand !== i.syncedOnHand} readOnly={!canAdjust} onAdjust={(by) => adjust(i.id, by)} onEdit={() => setEditing({ id: i.id, item: { ...i } })} />
             ))}
           </View>
         );
@@ -528,7 +537,8 @@ function CountSheet({ item, prompt, saveLabel = 'Save count', onSave, onCancel }
   );
 }
 
-function Row({ i, unsent, readOnly, onAdjust, onEdit }: { i: StockItem; unsent?: boolean; readOnly?: boolean; onAdjust: (by: number) => void; onEdit: () => void }) {
+function Row({ i, unsent, readOnly, onAdjust, onEdit, scrap }: { i: StockItem; unsent?: boolean; readOnly?: boolean; onAdjust: (by: number) => void; onEdit: () => void; scrap?: () => void }) {
+  const [armed, setArmed] = useState(false);
   const styles = useStyles();
   const low = isLow(i);
   return (
@@ -552,6 +562,17 @@ function Row({ i, unsent, readOnly, onAdjust, onEdit }: { i: StockItem; unsent?:
         </Text>
         {readOnly ? null : <Action label="+" grow onPress={() => onAdjust(1)} testID={`stock-plus-${i.id}`} accessibilityLabel={`One more ${i.name}`} />}
       </View>
+      {scrap && i.onHand > 0 ? (
+        <Action
+          label={armed ? 'Tap again: scrap one in Odoo' : 'Scrap one (broken)'}
+          onPress={() => {
+            if (!armed) return setArmed(true);
+            setArmed(false);
+            scrap();
+          }}
+          testID={`stock-scrap-${i.id}`}
+        />
+      ) : null}
     </View>
   );
 }

@@ -8,7 +8,7 @@ import { ChipRow } from '../components/controls';
 import { formatJobDate, phoneLink } from '../lib/jobs';
 import { smsLink } from '../lib/jobSteps';
 import { log } from '../lib/log';
-import { fetchList, FILTERS, ListFilter, ListKind, LISTS_STORAGE_KEY, OdooListRow, PAGE, parseSavedLists } from '../lib/odooLists';
+import { fetchList, FILTERS, hasWebsiteOrders, ListFilter, ListKind, LISTS_STORAGE_KEY, OdooListRow, PAGE, parseSavedLists } from '../lib/odooLists';
 import { formatMoney } from '../lib/prices';
 import { formatTime } from '../lib/schedule';
 import { useOdoo } from '../lib/useOdoo';
@@ -29,6 +29,10 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
   const [rows, setRows] = useState<OdooListRow[] | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [filter, setFilter] = useState<ListFilter>('all');
+  const [web, setWeb] = useState(false);
+  useEffect(() => {
+    if (client && kind === 'quotations') hasWebsiteOrders(client).then(setWeb);
+  }, [client, kind]);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
@@ -109,7 +113,7 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
         testID="odoo-list-search"
         style={styles.input}
       />
-      <ChipRow options={FILTERS[kind].map((f) => ({ ...f }))} value={filter} onChange={(v) => setFilter(v as ListFilter)} testID="odoo-list-filter" />
+      <ChipRow options={FILTERS[kind].filter((f) => f.value !== 'web' || web).map((f) => ({ ...f }))} value={filter} onChange={(v) => setFilter(v as ListFilter)} testID="odoo-list-filter" />
       {savedAt ? <Text style={styles.meta}>Saved {formatJobDate(savedAt)} {formatTime(savedAt)}; reading Odoo...</Text> : null}
       {error ? (
         <Text style={styles.error} testID="odoo-list-error">

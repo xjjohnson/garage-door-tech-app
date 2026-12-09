@@ -76,6 +76,10 @@ export interface PartUse {
    * count in Odoo. So the truck count sync must not take it off too while it is unsent.
    */
   move?: boolean;
+  /** The serial number, for a part Odoo tracks by serial (asked for when it was taken); written to Odoo's lots and the job's note. */
+  serial?: string;
+  /** The Odoo product it was, kept with a serial so the lot can be found or made. */
+  productId?: number;
 }
 
 /** A purchase order sent to a supplier through Odoo. */
@@ -282,7 +286,7 @@ export function parseStock(raw: string | null | unknown): StockStore {
     if (!x || typeof x !== 'object') return [];
     const u = x as Record<string, unknown>;
     if (typeof u.id !== 'string' || typeof u.itemId !== 'string' || typeof u.at !== 'number') return [];
-    return [{ id: u.id, itemId: u.itemId, name: s0(u.name), qty: n0(u.qty) || 1, at: u.at, ...(typeof u.jobId === 'string' ? { jobId: u.jobId } : {}), ...(typeof u.off === 'number' && u.off >= 0 ? { off: n0(u.off) } : {}), ...(typeof u.sentAt === 'number' ? { sentAt: u.sentAt } : {}), ...(u.move === true ? { move: true } : {}) }];
+    return [{ id: u.id, itemId: u.itemId, name: s0(u.name), qty: n0(u.qty) || 1, at: u.at, ...(typeof u.jobId === 'string' ? { jobId: u.jobId } : {}), ...(typeof u.off === 'number' && u.off >= 0 ? { off: n0(u.off) } : {}), ...(typeof u.sentAt === 'number' ? { sentAt: u.sentAt } : {}), ...(u.move === true ? { move: true } : {}), ...(typeof u.serial === 'string' && u.serial.trim() ? { serial: u.serial.trim() } : {}), ...(typeof u.productId === 'number' && u.productId > 0 ? { productId: u.productId } : {}) }];
   });
   const purchases = (Array.isArray(d.purchases) ? d.purchases : []).flatMap((x): PurchaseOrder[] => {
     if (!x || typeof x !== 'object') return [];

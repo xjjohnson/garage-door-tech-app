@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { log } from '../lib/log';
 import { partMovesSupport } from '../lib/odooPartMoves';
 import { setMovesAvailable } from '../lib/partMovesGate';
+import { ensureLot } from '../lib/odooSerials';
 import { postPartsUsed } from '../lib/odooStock';
 import { onSyncNow } from '../lib/syncNow';
 import { PartUse } from '../lib/stock';
@@ -66,6 +67,8 @@ export function OdooPartsUsedSync({ now = Date.now }: { now?: () => number }) {
         if (!ref) continue;
         try {
           await postPartsUsed(client, ref, uses);
+          // A serial-tracked part also gets its lot in Odoo, best effort.
+          for (const u of uses) if (u.serial && u.productId) await ensureLot(client, u.productId, u.serial);
           mark(uses.map((u) => u.id), now());
         } catch (e) {
           log.warn('odoo', `parts used on ${ref.name}: ${e instanceof Error ? e.message : String(e)}`);
