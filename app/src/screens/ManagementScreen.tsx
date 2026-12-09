@@ -120,6 +120,7 @@ export function ManagementScreen() {
   const { client, status } = useOdoo();
   const signedIn = status === 'signedIn' && !!client;
   const [tab, setTab] = useState<Tab | null>(null);
+  const [find, setFind] = useState('');
   const back = useCallback(() => setTab(null), []);
   const [owner, setOwner] = useState<boolean | null>(null);
   useEffect(() => {
@@ -134,7 +135,10 @@ export function ManagementScreen() {
   if (!signedIn || !client) return <Text style={styles.note} testID="manage-signin">Sign in to Odoo to manage these lists. They are kept in Odoo, not on this phone.</Text>;
   return (
     <View style={styles.stack} testID="manage">
-      {tab === null ? <SectionMenu groups={GROUPS} onPick={setTab} testID="manage-menu" rowTestID={(id) => `manage-tab-${id}`} /> : null}
+      {tab === null ? (
+        <TextInput value={find} onChangeText={setFind} accessibilityLabel="Search settings" placeholder="Search settings" placeholderTextColor={colors.muted} testID="manage-search" style={{ minHeight: touch.min, paddingHorizontal: sp(12), borderRadius: rad(10), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card, fontSize: type.body, color: colors.text }} />
+      ) : null}
+      {tab === null ? <SectionMenu groups={filterGroups(GROUPS, find)} onPick={setTab} testID="manage-menu" rowTestID={(id) => `manage-tab-${id}`} /> : null}
       <Text style={styles.note} testID="manage-who">
         {owner === true ? 'Changes save straight to Odoo and every phone picks them up.' : owner === false ? 'Only the owner can change these. Ask the owner to make a change.' : 'Checking with Odoo...'}
       </Text>
@@ -773,3 +777,10 @@ const useStyles = makeStyles(() => ({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: sp(8) },
   chip: { minHeight: sz(44), paddingHorizontal: sp(16), borderRadius: radius.pill, borderWidth: bw(1), borderColor: colors.line, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
 }));
+
+/** Only the settings whose name or description has what was typed; groups with none are left out. */
+export function filterGroups<T extends string>(groups: MenuGroup<T>[], term: string): MenuGroup<T>[] {
+  const t = term.trim().toLowerCase();
+  if (!t) return groups;
+  return groups.map((g) => ({ ...g, items: g.items.filter((i) => `${i.label} ${i.detail ?? ''} ${g.title}`.toLowerCase().includes(t)) })).filter((g) => g.items.length > 0);
+}

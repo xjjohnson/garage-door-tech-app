@@ -118,6 +118,7 @@ export function OwnerHome({ now = Date.now }: { now?: () => number }) {
           <View style={styles.bars} accessibilityLabel="Money collected in the last seven days">
             {days.map((d, i) => (
               <View key={d.start} style={styles.barCol}>
+                <Text style={styles.sub} testID={`owner-chart-amount-${i}`}>{d.collected > 0 ? money(d.collected) : ''}</Text>
                 <View style={[styles.bar, i === days.length - 1 && styles.barToday, { height: Math.max(3, Math.round((d.collected / top) * 56)) }]} />
                 <Text style={styles.sub}>{['S', 'M', 'T', 'W', 'T', 'F', 'S'][new Date(d.start).getDay()]}</Text>
               </View>
@@ -291,7 +292,7 @@ const useStyles = makeStyles(() => ({
   pill: { backgroundColor: colors.selected, borderRadius: radius.pill, paddingHorizontal: sp(12), paddingVertical: sp(5) },
   pillText: { fontSize: fs(13), fontWeight: '800', color: colors.onSelected },
   chevron: { fontSize: fs(24), color: colors.muted },
-  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: sp(6), height: 76 },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: sp(6), height: 92 },
   barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: sp(2) },
   bar: { width: '100%', backgroundColor: colors.info, borderRadius: 3, borderWidth: 1, borderColor: colors.selected },
   barToday: { backgroundColor: colors.selected },
