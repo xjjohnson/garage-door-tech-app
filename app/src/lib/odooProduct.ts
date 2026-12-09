@@ -19,10 +19,15 @@ export interface ProductForm {
   barcode: string;
   canSell: boolean;
   canBuy: boolean;
+  /** Odoo's own taxes on the part (ids). The app never works out tax. */
+  salesTaxIds: number[];
+  purchaseTaxIds: number[];
 }
 
 export interface ProductPage {
   id: number;
+  /** The part's product template, which vendor price rows hang on. */
+  templateId: number;
   form: ProductForm;
   categoryName: string;
   /** Odoo's own tax names, shown as they are. */
@@ -40,6 +45,7 @@ export interface ProductPage {
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
 const cents = (v: unknown) => Math.round(num(v) * 100);
+const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number').sort((a, b) => a - b) : []);
 const m2o = (v: unknown): [number, string] | null => (Array.isArray(v) && typeof v[0] === 'number' ? [v[0], str(v[1])] : null);
 
 const FIELDS = ['name', 'list_price', 'standard_price', 'categ_id', 'description_sale', 'barcode', 'sale_ok', 'purchase_ok', 'taxes_id', 'supplier_taxes_id', 'qty_available', 'image_128'];
@@ -60,11 +66,13 @@ export async function readProductPage(c: Client, id: number): Promise<ProductPag
   const [r] = (await c.call('product.product', 'read', [[id]], { fields: fields.length ? fields : ['name', 'list_price'] })) as Record<string, unknown>[];
   if (!r) throw new Error('Odoo no longer has this part.');
   const cat = m2o(r.categ_id);
-  const vendors = await partVendors(c, id).then((v) => v.rows, () => []);
+  const pv = await partVendors(c, id).then((v) => v, () => ({ templateId: 0, rows: [] as VendorPrice[] }));
+  const vendors = pv.rows;
   const op = (await c.call('stock.warehouse.orderpoint', 'search_read', [[['product_id', '=', id]]], { fields: ['product_min_qty', 'product_max_qty'], limit: 1 }).catch(() => [])) as { id: number; product_min_qty?: unknown; product_max_qty?: unknown }[];
   return {
     id,
-    form: { name: str(r.name), priceCents: cents(r.list_price), costCents: cents(r.standard_price), categoryId: cat?.[0] ?? null, description: str(r.description_sale), barcode: str(r.barcode), canSell: r.sale_ok !== false, canBuy: r.purchase_ok !== false },
+    templateId: pv.templateId,
+    form: { name: str(r.name), priceCents: cents(r.list_price), costCents: cents(r.standard_price), categoryId: cat?.[0] ?? null, description: str(r.description_sale), barcode: str(r.barcode), canSell: r.sale_ok !== false, canBuy: r.purchase_ok !== false, salesTaxIds: ids(r.taxes_id), purchaseTaxIds: ids(r.supplier_taxes_id) },
     categoryName: cat?.[1] ?? '',
     salesTaxes: await taxNames(c, r.taxes_id),
     purchaseTaxes: await taxNames(c, r.supplier_taxes_id),
@@ -76,6 +84,21 @@ export async function readProductPage(c: Client, id: number): Promise<ProductPag
   };
 }
 
+export interface TaxChoice {
+  id: number;
+  name: string;
+}
+
+/** Odoo's taxes for sales or purchases. Empty when Odoo won't say. */
+export async function listTaxes(c: Client, use: 'sale' | 'purchase'): Promise<TaxChoice[]> {
+  try {
+    const rows = (await c.call('account.tax', 'search_read', [[['type_tax_use', '=', use]]], { fields: ['name'], order: 'sequence, name', limit: 100 })) as { id: number; name?: unknown }[];
+    return rows.filter((r) => str(r.name)).map((r) => ({ id: r.id, name: str(r.name) }));
+  } catch {
+    return [];
+  }
+}
+
 export async function listCategories(c: Client): Promise<{ id: number; name: string }[]> {
   try {
     const rows = (await c.call('product.category', 'search_read', [[]], { fields: ['complete_name'], order: 'complete_name asc', limit: 200 })) as { id: number; complete_name?: unknown }[];
@@ -84,6 +107,8 @@ export async function listCategories(c: Client): Promise<{ id: number; name: str
     return [];
   }
 }
+
+const same = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 /** Only the fields that changed, as Odoo's field names. */
 export function productChanges(was: ProductForm, now: ProductForm, has: Set<string>): Record<string, unknown> {
@@ -95,6 +120,8 @@ export function productChanges(was: ProductForm, now: ProductForm, has: Set<stri
   if (has.has('description_sale') && now.description !== was.description) out.description_sale = now.description || false;
   if (now.barcode.trim() !== was.barcode) out.barcode = now.barcode.trim() || false;
   if (has.has('sale_ok') && now.canSell !== was.canSell) out.sale_ok = now.canSell;
+  if (has.has('taxes_id') && !same(now.salesTaxIds, was.salesTaxIds)) out.taxes_id = [[6, 0, now.salesTaxIds]];
+  if (has.has('supplier_taxes_id') && !same(now.purchaseTaxIds, was.purchaseTaxIds)) out.supplier_taxes_id = [[6, 0, now.purchaseTaxIds]];
   if (has.has('purchase_ok') && now.canBuy !== was.canBuy) out.purchase_ok = now.canBuy;
   return out;
 }

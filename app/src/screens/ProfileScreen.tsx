@@ -5,9 +5,10 @@ import { Text } from '../components/AppText';
 import { Action, QuickAction } from '../components/Buttons';
 import { Caption, IconRow, RowGroup } from '../components/ToolRows';
 import { formatMoney } from '../lib/prices';
-import { loadProfile, Profile, saveContact, teamHours, TeamHours } from '../lib/odooProfile';
+import { loadProfile, Profile, saveContact, setEmployeePhoto, teamHours, TeamHours } from '../lib/odooProfile';
 import { toOdooTime } from '../lib/odoo';
 import { isOwner } from '../lib/scorecard';
+import { useAttachments } from '../lib/useAttachments';
 import { useOdoo } from '../lib/useOdoo';
 import { useWorkLog } from '../lib/useWorkLog';
 import { formatHours, inPeriod, totals, weekOf } from '../lib/worklog';
@@ -37,6 +38,8 @@ export function ProfileScreen() {
   const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading');
   const [tab, setTab] = useState<Tab>('details');
   const [owner, setOwner] = useState(false);
+  const { media } = useAttachments();
+  const [photoMsg, setPhotoMsg] = useState('');
 
   const load = useCallback(async () => {
     if (!client) return;
@@ -90,6 +93,27 @@ export function ProfileScreen() {
             <Text style={styles.initialsText}>{initials(profile.name)}</Text>
           </View>
         )}
+        {media ? (
+          <Action
+            label="Take a new photo"
+            testID="profile-photo"
+            onPress={async () => {
+              setPhotoMsg('');
+              try {
+                const uri = await media.takePhoto();
+                if (!uri) return;
+                const data = media.photoDataUrl ? await media.photoDataUrl(uri) : null;
+                if (!data) throw new Error("Couldn't read the photo.");
+                await setEmployeePhoto(client, profile.id, data);
+                setPhotoMsg('Photo saved on your employee record in Odoo.');
+                load();
+              } catch (e) {
+                setPhotoMsg(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+              }
+            }}
+          />
+        ) : null}
+        {photoMsg ? <Text style={styles.sub}>{photoMsg}</Text> : null}
         <Text style={styles.name} testID="profile-name">
           {profile.name}
         </Text>

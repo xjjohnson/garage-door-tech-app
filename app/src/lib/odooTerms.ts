@@ -40,3 +40,27 @@ export async function fetchPartnerTerm(c: Client, partnerId: number): Promise<Pa
 export async function setPartnerTerm(c: Client, partnerId: number, termId: number | null): Promise<void> {
   await c.call('res.partner', 'write', [[partnerId], { property_payment_term_id: termId ?? false }]);
 }
+
+export interface DocTerm {
+  term: string;
+  /** Due date as Odoo has it (YYYY-MM-DD), when it has one. */
+  due: string;
+}
+
+/**
+ * The payment term on one quote (sale.order) or invoice (account.move), and the
+ * due date Odoo worked out. Read only; Odoo sets both from the customer. Null
+ * when there is no term or this Odoo can't say.
+ */
+export async function fetchDocTerm(c: Client, model: 'sale.order' | 'account.move', id: number): Promise<DocTerm | null> {
+  const termField = model === 'sale.order' ? 'payment_term_id' : 'invoice_payment_term_id';
+  const dueField = model === 'sale.order' ? 'validity_date' : 'invoice_date_due';
+  try {
+    const [row] = (await c.call(model, 'read', [[id]], { fields: [termField, dueField] })) as Record<string, unknown>[];
+    const t = row ? pair(row[termField]) : null;
+    const due = row && typeof row[dueField] === 'string' ? (row[dueField] as string) : '';
+    return t || due ? { term: t?.name ?? '', due } : null;
+  } catch {
+    return null;
+  }
+}
