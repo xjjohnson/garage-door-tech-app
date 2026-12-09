@@ -30,7 +30,7 @@ describe('payment term on a quote or invoice', () => {
 
 describe('tax pickers', () => {
   const has = new Set(['taxes_id', 'supplier_taxes_id']);
-  const was = { name: 'a', priceCents: 0, costCents: 0, categoryId: null, description: '', barcode: '', canSell: true, canBuy: true, salesTaxIds: [1], purchaseTaxIds: [] };
+  const was = { name: 'a', priceCents: 0, costCents: 0, categoryId: null, description: '', barcode: '', canSell: true, canBuy: true, salesTaxIds: [1], purchaseTaxIds: [], type: 'consu', code: '', uomId: null, storable: false, tracking: 'none', purchaseNote: '', pickingNote: '', weight: 0, volume: 0, leadDays: 0, routeIds: [] as number[], incomeAccountId: null, expenseAccountId: null };
   it('writes taxes only when the set changed, as Odoo\'s own ids', () => {
     expect(productChanges(was, { ...was, salesTaxIds: [1] }, has)).toEqual({});
     expect(productChanges(was, { ...was, salesTaxIds: [1, 4], purchaseTaxIds: [2] }, has)).toEqual({ taxes_id: [[6, 0, [1, 4]]], supplier_taxes_id: [[6, 0, [2]]] });
