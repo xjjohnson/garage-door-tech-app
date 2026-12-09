@@ -9,10 +9,11 @@ import { ChipRow } from '../components/controls';
 import { formatJobDate, phoneLink } from '../lib/jobs';
 import { smsLink } from '../lib/jobSteps';
 import { log } from '../lib/log';
-import { fetchList, FILTERS, hasWebsiteOrders, ListFilter, ListKind, LISTS_STORAGE_KEY, OdooListRow, PAGE, parseSavedLists } from '../lib/odooLists';
+import { fetchList, FILTERS, quoteScopeFor, hasWebsiteOrders, ListFilter, ListKind, LISTS_STORAGE_KEY, OdooListRow, PAGE, parseSavedLists } from '../lib/odooLists';
 import { formatMoney } from '../lib/prices';
 import { formatTime } from '../lib/schedule';
 import { useOdoo } from '../lib/useOdoo';
+import { useAllAccess } from '../lib/useDepartments';
 import { agingBuckets, chaseOrder, daysLate, isUnpaid, owedOf, sections } from '../lib/salesLayouts';
 import { colors, layouts, touch, type, bw, fs, rad, sz, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
@@ -27,6 +28,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: ListKind; now?: () => number; openLocal?: (odooId: number) => string | undefined }) {
   const styles = useStyles();
   const { status, client } = useOdoo();
+  const { access: real, ready: accessReady } = useAllAccess();
   const [rows, setRows] = useState<OdooListRow[] | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [filter, setFilter] = useState<ListFilter>('all');
@@ -56,12 +58,12 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
 
   const load = useCallback(
     async (offset: number) => {
-      if (!client || !can) return;
+      if (!client || !can || !accessReady) return;
       const n = ++asked.current;
       setBusy(true);
       setError(null);
       try {
-        const page = await fetchList(client, kind, filter, search, offset, now());
+        const page = await fetchList(client, kind, filter, search, offset, now(), kind === 'quotations' ? quoteScopeFor(client, real) : undefined);
         if (n !== asked.current) return;
         setRows((r) => (offset === 0 ? page : [...(r ?? []), ...page]));
         setMore(page.length === PAGE);
@@ -79,7 +81,7 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
         if (n === asked.current) setBusy(false);
       }
     },
-    [client, can, kind, filter, search, now],
+    [client, can, kind, filter, search, now, real, accessReady],
   );
 
   // Read again when the filter or search changes (search waits for typing to stop).

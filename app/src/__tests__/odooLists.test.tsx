@@ -8,7 +8,8 @@ import { router } from 'expo-router';
 import { Linking } from 'react-native';
 import { createInvoice, INVOICES_STORAGE_KEY, parseInvoices } from '../lib/invoices';
 import { Fetch } from '../lib/odoo';
-import { fetchList, fetchRecord, invoiceStatus, LISTS_STORAGE_KEY, odooWebLink, parseSavedLists } from '../lib/odooLists';
+import { NO_ACCESS } from '../lib/odooWarehouse';
+import { fetchForCustomer, fetchList, fetchRecord, isPlainTech, quoteScopeFor, invoiceStatus, LISTS_STORAGE_KEY, odooWebLink, parseSavedLists } from '../lib/odooLists';
 import { emailRecord } from '../lib/odooReports';
 import { renderApp } from '../testing/renderApp';
 
@@ -109,6 +110,25 @@ describe('Odoo lists (logic)', () => {
     expect((await fetchList(o.client, 'invoices', 'unpaid', '', 0, NOW)).map((r) => r.id)).toEqual([3]);
     await fetchList(o.client, 'invoices', 'all', 'pat', 0, NOW);
     expect(o.calls.at(-1)!.args[0]).toEqual([['move_type', 'in', ['out_invoice', 'out_refund']], '|', ['name', 'ilike', 'pat'], ['partner_id', 'ilike', 'pat']]);
+  });
+
+  it('limits a plain tech to quotes they wrote or on their own jobs, not invoices', async () => {
+    const o = fakeOdoo();
+    const tech = { ...NO_ACCESS, tech: true };
+    expect(isPlainTech(tech)).toBe(true);
+    expect(isPlainTech({ ...tech, sales: true })).toBe(false);
+    expect(isPlainTech({ ...tech, owner: true })).toBe(false);
+    const scope = quoteScopeFor({ session: { uid: 9, me: 4, kind: 'oca' } }, tech);
+    expect(scope).toEqual({ userId: 9, personId: 4 });
+    expect(quoteScopeFor({ session: { uid: 9, me: 4, kind: 'oca' } }, { ...tech, office: true })).toBeUndefined();
+    await fetchList(o.client, 'quotations', 'all', '', 0, NOW, scope);
+    expect(o.calls.at(-1)!.args[0]).toEqual(['|', ['user_id', '=', 9], ['fsm_order_ids.person_id', '=', 4]]);
+    await fetchList(o.client, 'invoices', 'all', '', 0, NOW, scope);
+    expect(o.calls.at(-1)!.args[0]).toEqual([['move_type', 'in', ['out_invoice', 'out_refund']]]);
+    await fetchForCustomer(o.client, 'quotations', 7, 20, NOW, quoteScopeFor({ session: { uid: 9, me: 9, kind: 'tasks' } }, tech));
+    expect(o.calls.at(-1)!.args[0]).toEqual([['user_id', '=', 9], ['partner_id', 'child_of', 7]]);
+    await fetchList(o.client, 'quotations', 'all', '', 0, NOW);
+    expect(o.calls.at(-1)!.args[0]).toEqual([]);
   });
 
   it('words payment status', () => {

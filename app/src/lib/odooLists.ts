@@ -7,6 +7,7 @@
  */
 import type { OdooClient } from './odoo';
 import { odooTime } from './odoo';
+import type { Access } from './odooWarehouse';
 
 type Client = Pick<OdooClient, 'call'>;
 
@@ -131,8 +132,31 @@ function invoiceRow(r: Record<string, unknown>, now: number): OdooListRow {
 const QUOTE_FIELDS = ['name', 'partner_id', 'date_order', 'amount_total', 'state', 'client_order_ref'];
 const INVOICE_FIELDS = ['name', 'partner_id', 'invoice_date', 'invoice_date_due', 'amount_total', 'amount_residual', 'state', 'payment_state', 'move_type', 'ref'];
 
-function domain(kind: ListKind, filter: ListFilter, search: string): unknown[] {
+/** Whose quotes a plain tech may see: the ones they wrote, or on a job given to them. */
+export interface QuoteScope {
+  userId: number;
+  /** The tech's Field Service worker (OCA), 0 when Odoo has no worker model. */
+  personId: number;
+}
+
+/** A tech with no Sales, Office, Dispatch or Owner role of their own (what they work as today doesn't matter). */
+export function isPlainTech(real: Access): boolean {
+  return !(real.owner || real.office || real.sales || real.dispatch || real.warehouse || real.purchasing);
+}
+
+/** The scope for a signed-in client, or undefined when the person may see every quote. */
+export function quoteScopeFor(client: { session: { uid: number; me: number; kind: string } }, real: Access): QuoteScope | undefined {
+  if (!isPlainTech(real)) return undefined;
+  return { userId: client.session.uid, personId: client.session.kind === 'oca' ? client.session.me : 0 };
+}
+
+function scopeTerms(scope: QuoteScope): unknown[] {
+  return scope.personId > 0 ? ['|', ['user_id', '=', scope.userId], ['fsm_order_ids.person_id', '=', scope.personId]] : [['user_id', '=', scope.userId]];
+}
+
+function domain(kind: ListKind, filter: ListFilter, search: string, scope?: QuoteScope): unknown[] {
   const d: unknown[] = [];
+  if (kind === 'quotations' && scope) d.push(...scopeTerms(scope));
   if (kind === 'invoices') {
     d.push(['move_type', 'in', ['out_invoice', 'out_refund']]);
     if (filter === 'unpaid') d.push(['state', '=', 'posted'], ['payment_state', 'in', ['not_paid', 'partial']]);
@@ -161,9 +185,9 @@ export async function hasWebsiteOrders(c: Client): Promise<boolean> {
 }
 
 /** One page of a list, newest first. */
-export async function fetchList(c: Client, kind: ListKind, filter: ListFilter = 'all', search = '', offset = 0, now: number = Date.now()): Promise<OdooListRow[]> {
+export async function fetchList(c: Client, kind: ListKind, filter: ListFilter = 'all', search = '', offset = 0, now: number = Date.now(), scope?: QuoteScope): Promise<OdooListRow[]> {
   const model = MODEL[kind];
-  const rows = (await c.call(model, 'search_read', [domain(kind, filter, search)], {
+  const rows = (await c.call(model, 'search_read', [domain(kind, filter, search, scope)], {
     fields: kind === 'quotations' ? QUOTE_FIELDS : INVOICE_FIELDS,
     limit: PAGE,
     offset,
@@ -226,8 +250,8 @@ export function parseSavedLists(raw: string | null): Partial<Record<ListKind, Sa
  * One customer's quotations or invoices, newest first: theirs and those of
  * the contacts under them (a property manager's houses).
  */
-export async function fetchForCustomer(c: Client, kind: ListKind, partnerId: number, limit = 20, now: number = Date.now()): Promise<OdooListRow[]> {
-  const rows = (await c.call(MODEL[kind], 'search_read', [[...domain(kind, 'all', ''), ['partner_id', 'child_of', partnerId]]], {
+export async function fetchForCustomer(c: Client, kind: ListKind, partnerId: number, limit = 20, now: number = Date.now(), scope?: QuoteScope): Promise<OdooListRow[]> {
+  const rows = (await c.call(MODEL[kind], 'search_read', [[...domain(kind, 'all', '', scope), ['partner_id', 'child_of', partnerId]]], {
     fields: kind === 'quotations' ? QUOTE_FIELDS : INVOICE_FIELDS,
     limit,
     order: kind === 'quotations' ? 'date_order desc, id desc' : 'invoice_date desc, id desc',
