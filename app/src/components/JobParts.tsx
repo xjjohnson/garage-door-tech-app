@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './AppText';
 import { ChipRow } from './controls';
 import { KeyboardBackdrop } from './KeyboardBackdrop';
+import { needsSerial } from '../lib/odooSerials';
 import { createProduct, searchProducts, StockProduct } from '../lib/odooStock';
 import { findByCode, openPurchases, StockItem } from '../lib/stock';
 import { boughtParts, ticketParts, unaccountedParts } from '../lib/ticket';
@@ -68,9 +69,23 @@ export function JobParts({ jobId }: { jobId: string }) {
     }
   };
 
+  const [serialFor, setSerialFor] = useState<StockItem | null>(null);
+  const [serial, setSerial] = useState('');
+  const [scanSerial, setScanSerial] = useState(false);
+  const takeNow = (item: StockItem, sn?: string) => {
+    takeParts(item.id, 1, jobId, sn);
+    setNote(item.onHand <= 0 ? `${item.name}: the truck count was already 0. Count the truck when you can.` : `${item.name} taken off the truck${sn ? ` (serial ${sn})` : ''}.`);
+  };
+  // A part Odoo tracks by serial asks for the serial first; any other part is taken straight away.
   const take = (item: StockItem) => {
-    takeParts(item.id, 1, jobId);
-    setNote(item.onHand <= 0 ? `${item.name}: the truck count was already 0. Count the truck when you can.` : `${item.name} taken off the truck.`);
+    if (client && item.odooId) {
+      needsSerial(client, item.odooId).then((yes) => {
+        if (yes) {
+          setSerial('');
+          setSerialFor(item);
+        } else takeNow(item);
+      });
+    } else takeNow(item);
   };
 
   return (
@@ -177,6 +192,26 @@ export function JobParts({ jobId }: { jobId: string }) {
         }}
         onClose={() => setScanning(false)}
       />
+      {serialFor ? (
+        <View style={styles.waiting} testID="job-serial">
+          <Text style={styles.body}>{`${serialFor.name} has a serial number. Type it or scan it.`}</Text>
+          <TextInput value={serial} onChangeText={setSerial} placeholder="Serial number" placeholderTextColor={colors.muted} autoCapitalize="characters" autoCorrect={false} accessibilityLabel="Serial number" testID="job-serial-input" style={styles.input} />
+          <View style={styles.row}>
+            <Button label="Scan it" onPress={() => setScanSerial(true)} testID="job-serial-scan" />
+            <Button
+              label="Take it"
+              onPress={() => {
+                if (!serial.trim()) return setNote('This part needs its serial number.');
+                takeNow(serialFor, serial.trim());
+                setSerialFor(null);
+              }}
+              testID="job-serial-take"
+            />
+            <Button label="Cancel" onPress={() => setSerialFor(null)} testID="job-serial-cancel" />
+          </View>
+          <BarcodeScanner visible={scanSerial} title="Scan the serial number" onCode={(code) => { setScanSerial(false); setSerial(code.trim()); }} onClose={() => setScanSerial(false)} />
+        </View>
+      ) : null}
       <TruckPicker visible={picking} items={items} onPick={(i) => { setPicking(false); take(i); }} onClose={() => setPicking(false)} />
       {ordering !== false && client ? (
         <OrderSheet

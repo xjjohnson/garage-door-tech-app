@@ -21,6 +21,8 @@ export const FILTERS = {
     { value: 'all', label: 'All' },
     { value: 'quotes', label: 'Quotes' },
     { value: 'orders', label: 'Approved' },
+    // Only offered where Odoo's Website app is installed (sale.order has website_id).
+    { value: 'web', label: 'From website' },
   ],
   invoices: [
     { value: 'all', label: 'All' },
@@ -139,6 +141,7 @@ function domain(kind: ListKind, filter: ListFilter, search: string): unknown[] {
   } else {
     if (filter === 'quotes') d.push(['state', 'in', ['draft', 'sent']]);
     if (filter === 'orders') d.push(['state', 'in', ['sale', 'done']]);
+    if (filter === 'web') d.push(['website_id', '!=', false]);
   }
   const q = search.trim();
   if (q) d.push('|', ['name', 'ilike', q], ['partner_id', 'ilike', q]);
@@ -146,6 +149,16 @@ function domain(kind: ListKind, filter: ListFilter, search: string): unknown[] {
 }
 
 export const PAGE = 40;
+
+/** Whether this Odoo's quotations can come from a website (the Website app is installed). */
+export async function hasWebsiteOrders(c: Client): Promise<boolean> {
+  try {
+    const f = (await c.call('sale.order', 'fields_get', [['website_id']], { attributes: ['type'] })) as Record<string, unknown>;
+    return !!f && 'website_id' in f;
+  } catch {
+    return false;
+  }
+}
 
 /** One page of a list, newest first. */
 export async function fetchList(c: Client, kind: ListKind, filter: ListFilter = 'all', search = '', offset = 0, now: number = Date.now()): Promise<OdooListRow[]> {

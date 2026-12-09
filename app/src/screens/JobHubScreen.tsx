@@ -329,7 +329,7 @@ function WorkSignatureSync({ job, onSent }: { job: Job; onSent: (sigId: string) 
   useEffect(() => {
     if (!pending || !client || !sig) return;
     let live = true;
-    sendJobSignature(client, job.odooJob, signaturePng(sig)).then((ok) => {
+    sendJobSignature(client, job.odooJob, signaturePng(sig), { name: sig.name, at: sig.at }).then((ok) => {
       // No signature field in this Odoo: mark it done too, so it isn't tried again on every visit.
       if (live && (ok || job.odooJob?.model !== 'fsm.order')) onSent(sig.id);
     });

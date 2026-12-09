@@ -18,13 +18,15 @@ interface StockApi extends StockStore {
   update: (id: string, patch: Partial<NewStockItem>) => void;
   /** Changes on hand by this many (never below 0). */
   adjust: (id: string, by: number) => void;
+  /** A part was scrapped in Odoo: the truck count drops here too, and so does what Odoo is taken to have, so the count sync doesn't take it off twice. */
+  scrapped: (id: string, qty: number) => void;
   remove: (id: string) => void;
   addStarter: () => void;
   received: (o: SupplierOrder) => void;
   setSupplier: (s: Supplier) => void;
   restore: (incoming: StockStore) => void;
   /** Takes parts off the truck for a job. */
-  takeParts: (itemId: string, qty: number, jobId?: string) => void;
+  takeParts: (itemId: string, qty: number, jobId?: string, serial?: string) => void;
   /** Notes that these uses are now on their jobs' orders in Odoo. */
   markUsesSent: (ids: string[], at: number) => void;
   /**
@@ -130,6 +132,10 @@ export function StockProvider({ children }: { children: ReactNode }) {
   );
   const update = useCallback((id: string, patch: Partial<NewStockItem>) => handEdit((l) => l.map((i) => (i.id === id ? { ...i, ...patch, updatedAt: Date.now() } : i))), [handEdit]);
   const adjust = useCallback((id: string, by: number) => handEdit((l) => l.map((i) => (i.id === id ? { ...i, onHand: Math.max(0, i.onHand + by), updatedAt: Date.now() } : i))), [handEdit]);
+  const scrapped = useCallback(
+    (id: string, qty: number) => change((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? { ...i, onHand: Math.max(0, i.onHand - qty), ...(i.syncedOnHand !== undefined ? { syncedOnHand: Math.max(0, i.syncedOnHand - qty) } : {}), updatedAt: Date.now() } : i)) })),
+    [change],
+  );
   const remove = useCallback((id: string) => handEdit((l) => l.filter((i) => i.id !== id)), [handEdit]);
   const addStarter = useCallback(
     () =>
@@ -155,7 +161,7 @@ export function StockProvider({ children }: { children: ReactNode }) {
   const restore = useCallback((incoming: StockStore) => lockedRef.current ? undefined : change((s) => mergeStock(s, incoming)), [change]);
 
   const takeParts = useCallback(
-    (itemId: string, qty: number, jobId?: string) =>
+    (itemId: string, qty: number, jobId?: string, serial?: string) =>
       change((s) => {
         const item = s.items.find((i) => i.id === itemId);
         if (!item || qty <= 0) return s;
@@ -164,7 +170,7 @@ export function StockProvider({ children }: { children: ReactNode }) {
         // A job already in Odoo, on an Odoo with Field Service Stock: Odoo takes it off the truck with a stock move.
         const since = sinceRef.current;
         const move = !!jobId && movesAvailable() && !!s.truck && item.odooId !== undefined && since !== null && now >= since && jobsRef.current.find((j) => j.id === jobId)?.odooJob?.model === 'fsm.order';
-        const use: PartUse = { id: newId('u'), itemId, name: item.name, qty, at: now, ...(jobId ? { jobId } : {}), ...(off !== qty ? { off } : {}), ...(move ? { move: true } : {}) };
+        const use: PartUse = { id: newId('u'), itemId, name: item.name, qty, at: now, ...(jobId ? { jobId } : {}), ...(off !== qty ? { off } : {}), ...(move ? { move: true } : {}), ...(serial?.trim() ? { serial: serial.trim(), ...(item.odooId ? { productId: item.odooId } : {}) } : {}) };
         return { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, onHand: Math.max(0, i.onHand - qty), updatedAt: now } : i)), used: [...(s.used ?? []), use] };
       }),
     [change],
@@ -460,8 +466,8 @@ export function StockProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(
-    () => ({ ...store, loaded, add, update, adjust, remove, addStarter, received, setSupplier, restore, takeParts, markUsesSent, recordMoves, undoUse, sync, draftOrder, checkOrders, receiveOrder, chooseTruck, orderForJob, jobOrderState, claimOrder, addToOdoo, locked, setLocked }),
-    [store, loaded, add, update, adjust, remove, addStarter, received, setSupplier, restore, takeParts, markUsesSent, recordMoves, undoUse, sync, draftOrder, checkOrders, receiveOrder, chooseTruck, orderForJob, jobOrderState, claimOrder, addToOdoo, locked],
+    () => ({ ...store, loaded, add, update, adjust, scrapped, remove, addStarter, received, setSupplier, restore, takeParts, markUsesSent, recordMoves, undoUse, sync, draftOrder, checkOrders, receiveOrder, chooseTruck, orderForJob, jobOrderState, claimOrder, addToOdoo, locked, setLocked }),
+    [store, loaded, add, update, adjust, scrapped, remove, addStarter, received, setSupplier, restore, takeParts, markUsesSent, recordMoves, undoUse, sync, draftOrder, checkOrders, receiveOrder, chooseTruck, orderForJob, jobOrderState, claimOrder, addToOdoo, locked],
   );
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

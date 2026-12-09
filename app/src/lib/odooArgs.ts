@@ -34,6 +34,7 @@ export const RECORD_METHODS: Record<string, string[]> = {
   copy: ['default'],
   message_post: [],
   has_group: ['group_ext_id'],
+  get_portal_url: ['suffix', 'report_type', 'download', 'query_string', 'anchor'],
 };
 
 const ACTION = /^(action|button)_/;
