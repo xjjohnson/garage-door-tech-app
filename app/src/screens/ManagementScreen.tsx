@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { useBackStep } from '../lib/backStep';
 import { Pressable, View } from 'react-native';
@@ -7,7 +8,6 @@ import { MenuGroup, SectionMenu, SectionPage } from '../components/SectionMenu';
 import type { OdooClient } from '../lib/odoo';
 import {
   archiveJobType,
-  archivePart,
   archiveQuoteTemplate,
   archiveTech,
   archiveTruck,
@@ -173,7 +173,7 @@ interface TabProps {
 }
 
 /** The edit screen every tab shares: its fields, then one Save to Odoo button. */
-function EditShell({ title, canEdit, busy, msg, onSave, onArchive, onBack, children, archiveLabel }: { title: string; canEdit: boolean; busy: boolean; msg: string; onSave: () => void; onArchive?: () => void; onBack: () => void; children: ReactNode; archiveLabel: string }) {
+function EditShell({ title, canEdit, busy, msg, onSave, onArchive, onBack, children, archiveLabel, saveLabel }: { title: string; canEdit: boolean; busy: boolean; msg: string; onSave: () => void; onArchive?: () => void; onBack: () => void; children: ReactNode; archiveLabel: string; saveLabel?: string }) {
   const styles = useStyles();
   useBackStep(onBack);
   return (
@@ -183,7 +183,7 @@ function EditShell({ title, canEdit, busy, msg, onSave, onArchive, onBack, child
       {canEdit ? (
         <Dock>
         <Pressable onPress={onSave} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy }} testID="manage-save" style={styles.primary}>
-          <Text style={styles.primaryText}>{busy ? 'Saving...' : 'Save to Odoo'}</Text>
+          <Text style={styles.primaryText}>{busy ? 'Saving...' : saveLabel ?? 'Save to Odoo'}</Text>
         </Pressable>
         </Dock>
       ) : null}
@@ -436,6 +436,7 @@ function PartPicker({ client, onPick, onClose }: { client: OdooClient; onPick: (
 
 function Parts({ client, canEdit }: TabProps) {
   const styles = useStyles();
+  const router = useRouter();
   const [q, setQ] = useState('');
   const load = useCallback(() => listParts(client, q), [client, q]);
   const { rows, err, reload } = useList(load);
@@ -448,11 +449,11 @@ function Parts({ client, canEdit }: TabProps) {
     const price = Number.parseFloat(edit.price);
     const ready = Number.isFinite(price) && price >= 0 ? { ...edit, cents: Math.round(price * 100) } : { ...edit, cents: -1 };
     return (
-      <EditShell title={edit.id ? edit.name || 'Part' : 'New part'} canEdit={canEdit} busy={busy} msg={msg} onSave={() => run(() => savePart(client, ready))} onArchive={edit.id ? () => run(() => archivePart(client, edit.id!)) : undefined} onBack={() => { setEdit(null); setMsg(''); }} archiveLabel="Remove this part">
+      <EditShell title={edit.id ? edit.name || 'Part' : 'New part'} canEdit={canEdit} busy={busy} msg={msg} onSave={() => run(async () => { const id = await savePart(client, ready); router.push({ pathname: '/product/[id]', params: { id: String(id) } }); })} onBack={() => { setEdit(null); setMsg(''); }} saveLabel="Create, then fill in the rest" archiveLabel="">
         <TextField label="Name" value={edit.name} onChange={(name) => setEdit({ ...edit, name })} editable={canEdit} testID="manage-part-name" />
         <TextField label="Internal reference" value={edit.code} onChange={(code) => setEdit({ ...edit, code })} editable={canEdit} testID="manage-part-code" />
         <TextField label="Price (dollars)" value={edit.price} onChange={(price) => setEdit({ ...edit, price })} editable={canEdit} keyboard="numeric" testID="manage-part-price" hint="Odoo adds sales tax on parts; the app never does." />
-        {!edit.id && canEdit ? (
+        {canEdit ? (
           <View style={styles.chips}>
             {[false, true].map((service) => (
               <Pressable key={String(service)} onPress={() => setEdit({ ...edit, service })} accessibilityRole="radio" accessibilityState={{ selected: edit.service === service }} testID={`manage-part-${service ? 'service' : 'goods'}`} style={[styles.chip, edit.service === service && styles.tabOn]}>
@@ -466,12 +467,12 @@ function Parts({ client, canEdit }: TabProps) {
   }
   return (
     <View style={styles.stack} testID="manage-parts">
-      <Text style={styles.note}>Odoo&apos;s products and prices. The price book on phones picks up changes the next time it updates from Odoo.</Text>
+      <Text style={styles.note}>Odoo&apos;s products. Tap a part to open the full page: general, sales, buying, stock and notes.</Text>
       <TextInput value={q} onChangeText={setQ} placeholder="Search by name or reference" placeholderTextColor={colors.muted} accessibilityLabel="Search parts" testID="manage-part-search" style={styles.input} autoCorrect={false} />
       {err ? <Text style={styles.warn}>{err}</Text> : null}
       {rows === null && !err ? <Text style={styles.note}>Reading Odoo...</Text> : null}
       {rows?.map((p) => (
-        <Row key={p.id} label={p.name} detail={`${money(p.cents)}${p.code ? ` · ${p.code}` : ''}${p.service ? ' · service' : ''}`} testID={`manage-part-${p.id}`} onPress={() => setEdit({ ...p, price: (p.cents / 100).toFixed(2) })} />
+        <Row key={p.id} label={p.name} detail={`${money(p.cents)}${p.code ? ` · ${p.code}` : ''}${p.service ? ' · service' : ''}`} testID={`manage-part-${p.id}`} onPress={() => router.push({ pathname: '/product/[id]', params: { id: String(p.id) } })} />
       ))}
       {rows?.length === 0 ? <Text style={styles.note}>Nothing found.</Text> : null}
       <AddButton show={canEdit} label="Add a part" testID="manage-part-new" onPress={() => setEdit({ name: '', code: '', cents: 0, service: false, price: '' })} />

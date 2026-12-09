@@ -1,4 +1,4 @@
-import { productChanges, readProductPage, saveProductPage, setProductPhoto } from '../lib/odooProduct';
+import { productChanges, readProductOverview, setProductActive, readProductPage, saveProductPage, setProductPhoto } from '../lib/odooProduct';
 
 type Call = { model: string; method: string; args: unknown[] };
 function fake(answers: Record<string, unknown | ((c: Call) => unknown)>) {
@@ -68,5 +68,31 @@ describe('product edit page', () => {
     const f = fake({ ...answers(), 'product.product.write': new Error("You are not allowed to modify 'Product' (product.product) records.") });
     const p = await readProductPage(f.client, 5);
     await expect(saveProductPage(f.client, p, { ...p.form, priceCents: 1 })).rejects.toThrow(/not allowed/);
+  });
+});
+
+describe('full part page fields', () => {
+  const HAVE2 = { ...HAVE, type: {}, default_code: {}, uom_id: {}, is_storable: {}, tracking: {}, description_purchase: {}, description_picking: {}, weight: {}, volume: {}, sale_delay: {}, active: {}, route_ids: {}, property_account_income_id: {}, property_account_expense_id: {} };
+  const ROW2 = { ...ROW, type: 'consu', default_code: 'TS1', uom_id: [1, 'Units'], is_storable: true, tracking: 'none', route_ids: [4], active: true };
+  it('reads and writes the new fields as Odoo names them', async () => {
+    const f = fake({ ...answers(), 'product.product.fields_get': HAVE2, 'product.product.read': [ROW2] });
+    const p = await readProductPage(f.client, 5);
+    expect(p.form).toMatchObject({ type: 'consu', code: 'TS1', uomId: 1, storable: true, routeIds: [4] });
+    const out = productChanges(p.form, { ...p.form, type: 'service', code: '', tracking: 'serial', routeIds: [2, 4], incomeAccountId: 39 }, p.has);
+    expect(out).toEqual({ type: 'service', default_code: false, tracking: 'serial', route_ids: [[6, 0, [2, 4]]], property_account_income_id: 39 });
+  });
+  it('reads the overview with whatever Odoo gives and archives one part', async () => {
+    const f = fake({
+      'product.product.fields_get': { qty_available: {}, sales_count: {} },
+      'product.product.read': [{ qty_available: 4, sales_count: 7 }],
+      'stock.move.line.search_read': [{ date: '2026-12-01 10:00:00', location_id: [1, 'Vendors'], location_dest_id: [2, 'Stock'], quantity: 3, reference: 'WH/IN/1' }],
+      'sale.order.template.line.search_read': [{ sale_order_template_id: [1, 'Spring · Good'] }, { sale_order_template_id: [1, 'Spring · Good'] }],
+      'stock.quant.search_read': [{ location_id: [2, 'Stock'], quantity: 4 }],
+    });
+    const o = await readProductOverview(f.client, 5);
+    expect(o).toMatchObject({ onHand: 4, sold: 7, free: null, templates: ['Spring · Good'], locations: [{ name: 'Stock', qty: 4 }] });
+    expect(o.moves[0]).toMatchObject({ date: '2026-12-01', qty: 3 });
+    await setProductActive(f.client, 5, false);
+    expect(f.calls.find((c) => c.method === 'write')).toMatchObject({ args: [[5], { active: false }] });
   });
 });
