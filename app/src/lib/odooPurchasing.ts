@@ -206,22 +206,23 @@ export function nextStepText(group: PoGroup, late: boolean, email = true): strin
 }
 
 /** Odoo's state as the four groups a buyer thinks in. Cancelled orders have none. */
-export function poGroup(state: string): PoGroup | null {
+export function poGroup(state: string, receipt = ''): PoGroup | null {
   if (state === 'draft') return 'draft';
   if (state === 'sent' || state === 'to approve') return 'sent';
-  if (state === 'purchase') return 'receive';
+  // A confirmed order Odoo says is fully received is finished, even though Odoo leaves it "Purchase Order".
+  if (state === 'purchase') return receipt === 'full' ? 'done' : 'receive';
   if (state === 'done') return 'done';
   return null;
 }
 
 /** Recent purchase orders (newest first), each in a group, with what is late (expected before now and still to receive). */
 export async function listPurchases(client: OdooClient, now = Date.now(), limit = 80): Promise<PoRow[]> {
-  const rows = (await client.call('purchase.order', 'search_read', [[['state', '!=', 'cancel']]], { fields: ['name', 'partner_id', 'state', 'amount_total', 'date_planned', 'origin', 'create_uid', 'order_line'], order: 'id desc', limit })) as Record<string, unknown>[];
+  const rows = (await client.call('purchase.order', 'search_read', [[['state', '!=', 'cancel']]], { fields: ['name', 'partner_id', 'state', 'amount_total', 'date_planned', 'origin', 'create_uid', 'order_line', 'receipt_status'], order: 'id desc', limit })) as Record<string, unknown>[];
   const lineIds = rows.flatMap((r) => (Array.isArray(r.order_line) ? (r.order_line as number[]) : []));
   const lineRows = lineIds.length ? ((await client.call('purchase.order.line', 'read', [lineIds], { fields: ['product_id', 'name', 'product_qty', 'price_unit'] }).catch(() => [])) as Record<string, unknown>[]) : [];
   const lineById = new Map(lineRows.map((l) => [l.id as number, l]));
   return rows.flatMap((r) => {
-    const group = poGroup(str(r.state));
+    const group = poGroup(str(r.state), str(r.receipt_status));
     if (!group) return [];
     const expected = odooMs(r.date_planned);
     const late = group === 'receive' && !!expected && expected < now;
@@ -250,7 +251,7 @@ export interface PoDetail extends PoRow {
 }
 
 export async function readPurchase(client: OdooClient, id: number, now = Date.now()): Promise<PoDetail> {
-  const [r] = (await client.call('purchase.order', 'read', [[id]], { fields: ['name', 'partner_id', 'state', 'amount_total', 'date_planned', 'origin', 'create_uid', 'order_line'] })) as Record<string, unknown>[];
+  const [r] = (await client.call('purchase.order', 'read', [[id]], { fields: ['name', 'partner_id', 'state', 'amount_total', 'date_planned', 'origin', 'create_uid', 'order_line', 'receipt_status'] })) as Record<string, unknown>[];
   if (!r) throw new Error('Odoo no longer has this purchase order.');
   const lines = ((r.order_line as number[] | undefined)?.length ? await client.call('purchase.order.line', 'read', [r.order_line as number[]], { fields: ['product_id', 'name', 'product_qty', 'qty_received', 'price_unit'] }) : []) as Record<string, unknown>[];
   const vendor = m2o(r.partner_id);
@@ -260,7 +261,7 @@ export async function readPurchase(client: OdooClient, id: number, now = Date.no
     email = str(p?.email);
   }
   const expected = odooMs(r.date_planned);
-  const group = poGroup(str(r.state)) ?? 'done';
+  const group = poGroup(str(r.state), str(r.receipt_status)) ?? 'done';
   return {
     id,
     name: str(r.name),

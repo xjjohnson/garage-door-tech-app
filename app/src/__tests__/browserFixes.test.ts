@@ -2,6 +2,7 @@ import { addressParts } from '../lib/geocode';
 import { descriptionHtml } from '../lib/odooJobs';
 import { filterGroups } from '../screens/ManagementScreen';
 import { runSetupCheck } from '../lib/setupCheck';
+import { poGroup } from '../lib/odooPurchasing';
 
 describe('browser test fixes', () => {
   it('keeps the comma before the state in a city', () => {
@@ -26,5 +27,11 @@ describe('browser test fixes', () => {
     expect(filterGroups(groups as never, 'terms')[0]!.items.map((i) => i.id)).toEqual(['a']);
     expect(filterGroups(groups as never, 'zzz')).toEqual([]);
     expect(filterGroups(groups as never, '  ')).toBe(groups);
+  });
+
+  it('a confirmed order Odoo says is fully received is Done, not To receive', () => {
+    expect(poGroup('purchase', 'full')).toBe('done');
+    expect(poGroup('purchase', 'partial')).toBe('receive');
+    expect(poGroup('purchase')).toBe('receive');
   });
 });

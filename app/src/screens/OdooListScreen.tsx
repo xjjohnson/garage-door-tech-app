@@ -96,7 +96,7 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
         <Text style={styles.meta} testID="odoo-list-off">
           {status === 'signedIn' ? `This Odoo user can't open ${kind === 'quotations' ? 'Sales' : 'Invoicing'}.` : 'Sign in to Odoo (Jobs › Team) to see this list.'}
         </Text>
-        {rows?.length ? <Rows kind={kind} rows={rows} now={now()} openLocal={openLocal} /> : null}
+        {rows?.length ? <Rows kind={kind} rows={rows} now={now()} openLocal={openLocal} filter={filter} /> : null}
       </View>
     );
   }
@@ -120,14 +120,14 @@ export function OdooListScreen({ kind, now = Date.now, openLocal }: { kind: List
           Couldn't read Odoo: {error}
         </Text>
       ) : null}
-      {rows === null ? <Text style={styles.meta}>Reading Odoo...</Text> : rows.length === 0 ? <Text style={styles.meta} testID="odoo-list-empty">Nothing here.</Text> : <Rows kind={kind} rows={rows} now={now()} openLocal={openLocal} />}
+      {rows === null ? <Text style={styles.meta}>Reading Odoo...</Text> : rows.length === 0 ? <Text style={styles.meta} testID="odoo-list-empty">Nothing here.</Text> : <Rows kind={kind} rows={rows} now={now()} openLocal={openLocal} filter={filter} />}
       {more ? <Action label={busy ? 'Reading...' : 'Show more'} disabled={busy} onPress={() => load(rows?.length ?? 0)} testID="odoo-list-more" /> : null}
     </View>
   );
 }
 
 /** Rows open Odoo's record, or the phone's own invoice (payments, signature) when openLocal knows it. */
-function Rows({ kind, rows, now, openLocal }: { kind: ListKind; rows: OdooListRow[]; now: number; openLocal?: (odooId: number) => string | undefined }) {
+function Rows({ kind, rows, now, openLocal, filter }: { kind: ListKind; rows: OdooListRow[]; now: number; openLocal?: (odooId: number) => string | undefined; filter?: ListFilter }) {
   const styles = useStyles();
   const open = (r: OdooListRow) => {
     const local = openLocal?.(r.id);
@@ -220,7 +220,7 @@ function Rows({ kind, rows, now, openLocal }: { kind: ListKind; rows: OdooListRo
       </View>
     );
   }
-  if (layout === 'chase') return <Chase rows={rows} now={now} open={open} head={head} />;
+  if (layout === 'chase') return <Chase rows={rows} now={now} open={open} head={head} others={filter === 'paid' || filter === 'draft' ? rows.filter((r) => !isUnpaid(r)).map(dense) : []} />;
   return (
     <View style={styles.stack}>
       {rows.map((r) => (
@@ -244,7 +244,7 @@ function Rows({ kind, rows, now, openLocal }: { kind: ListKind; rows: OdooListRo
 }
 
 /** Owner Sales: who to chase, longest overdue first, each row with Call, Text and Take payment. */
-function Chase({ rows, now, open, head }: { rows: OdooListRow[]; now: number; open: (r: OdooListRow) => void; head: (title: string, amount?: number) => ReactNode }) {
+function Chase({ rows, now, open, head, others }: { rows: OdooListRow[]; now: number; open: (r: OdooListRow) => void; head: (title: string, amount?: number) => ReactNode; others: ReactNode[] }) {
   const styles = useStyles();
   const { client } = useOdoo();
   const list = chaseOrder(rows, now);
@@ -295,6 +295,8 @@ function Chase({ rows, now, open, head }: { rows: OdooListRow[]; now: number; op
           </View>
         );
       })}
+      {others.length > 0 ? head('Other invoices') : null}
+      {others}
     </View>
   );
 }

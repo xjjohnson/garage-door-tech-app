@@ -69,7 +69,7 @@ const ROLES = { Owner: ['Home'], Tech: ['Jobs', 'Tools', 'Home'], Dispatch: ['Jo
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 fs.mkdirSync(path.join(outDir, 'shots'), { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.WEB_REVIEW_CHROMIUM ? { executablePath: process.env.WEB_REVIEW_CHROMIUM } : {});
 const page = await (await browser.newContext({ viewport: { width: 390, height: 1200 }, deviceScaleFactor: 1 })).newPage();
 const report = []; let errs = [];
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });
