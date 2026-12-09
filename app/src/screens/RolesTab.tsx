@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useBackStep } from '../lib/backStep';
-import { Pressable, Switch, TextInput, View } from 'react-native';
+import { Alert, Pressable, Switch, TextInput, View } from 'react-native';
 import { Text } from '../components/AppText';
 import type { OdooClient } from '../lib/odoo';
 import { canChangeRoles, createPerson, LinkState, Links, linkEmployee, linkStatus, linkWorker, listPeople, looksLikeEmail, Person, ROLE_INFO, RoleId, saveRoles, sendInvite } from '../lib/odooRoles';
@@ -100,6 +100,10 @@ export function RolesTab({ client }: { client: OdooClient }) {
 
   const save = async () => {
     if (!open || !want) return;
+    if (want.owner && !open.roles.owner) {
+      const go = await new Promise<boolean>((done) => Alert.alert(`Make ${open.name} an owner?`, 'An owner is also an Odoo administrator. They can see and change everything in Odoo, including billing and settings. Only do this for someone you trust fully.', [{ text: 'Cancel', style: 'cancel', onPress: () => done(false) }, { text: 'Make owner', style: 'destructive', onPress: () => done(true) }], { cancelable: true, onDismiss: () => done(false) }));
+      if (!go) return;
+    }
     setBusy(true);
     setMsg('');
     try {
@@ -160,7 +164,7 @@ export function RolesTab({ client }: { client: OdooClient }) {
               <Text style={styles.label}>{r.label}</Text>
               <Text style={styles.note}>{r.detail}</Text>
             </View>
-            <Switch value={want[r.id]} disabled={!admin || busy} onValueChange={(on) => setWant({ ...want, [r.id]: on })} accessibilityLabel={r.label} testID={`roles-switch-${r.id}`} trackColor={{ true: colors.selected, false: colors.info }} thumbColor={colors.bg} />
+            <Switch value={want[r.id]} disabled={!admin || busy || (open.admin && r.id === 'owner')} onValueChange={(on) => setWant({ ...want, [r.id]: on })} accessibilityLabel={r.label} testID={`roles-switch-${r.id}`} trackColor={{ true: colors.selected, false: colors.info }} thumbColor={colors.bg} />
           </View>
         ))}
         {links ? (
