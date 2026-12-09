@@ -49,14 +49,19 @@ describe('team roles', () => {
     expect(calls.some((c) => c[1] === 'write')).toBe(false);
   });
 
-  it('adds and removes only the role groups, never the Administrator group', async () => {
-    const { client, calls, people } = fake({ actingGroups: [1], people: { 4: [3, 5] } });
+  it('giving Owner also makes them an Odoo administrator, and removing the others leaves it alone', async () => {
+    const { client, people } = fake({ actingGroups: [1], people: { 4: [3, 5] } });
     const r = await saveRoles(client, 4, { ...none, owner: true });
     expect(r).toEqual({ ...none, owner: true });
-    expect(people[4]!.sort()).toEqual([2]);
-    const w = calls.find((c) => c[1] === 'write')!;
-    expect(JSON.stringify(w[3] ?? w[2])).not.toContain('[4,1]');
-    expect(JSON.stringify(w[2])).not.toContain('[3,1]');
+    expect(people[4]!.sort()).toEqual([1, 2]);
+  });
+
+  it('an Odoo administrator counts as an owner and the app will not remove that', async () => {
+    const { client, calls, people } = fake({ actingGroups: [1], people: { 4: [1, 2] } });
+    expect((await listPeople(client)).find((x) => x.id === 4)!.roles.owner).toBe(true);
+    await expect(saveRoles(client, 4, none)).rejects.toThrow(/Odoo administrator/);
+    expect(calls.some((c) => c[1] === 'write')).toBe(false);
+    expect(people[4]).toEqual([1, 2]);
   });
 
   it('gives and takes away the Dispatcher role like the others', async () => {

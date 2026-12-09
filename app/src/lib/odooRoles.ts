@@ -12,16 +12,17 @@ type Client = Pick<OdooClient, 'call' | 'session'>;
 
 export type RoleId = 'tech' | 'owner' | 'dispatch' | 'office' | 'sales' | 'warehouse';
 
+const ADMIN = 'base.group_system';
+
 export const ROLE_INFO: { id: RoleId; label: string; detail: string; add: string; /** Other groups given with it. */ also?: string[]; /** An Odoo group of our own, made the first time an administrator gives this role. */ makeGroup?: string; remove: string[] }[] = [
   { id: 'tech', label: 'Tech', detail: 'Field work: jobs, inspections, tickets, truck stock. Its own group, so someone can be a tech and a dispatcher. Also gives Odoo Field Service User.', add: 'johnsons_app.group_tech', also: ['fieldservice.group_fsm_user'], makeGroup: 'Johnsons: Tech', remove: ['johnsons_app.group_tech'] },
-  { id: 'owner', label: 'Owner', detail: 'Management, business numbers, scorecard, Developer', add: 'fieldservice.group_fsm_manager', remove: ['fieldservice.group_fsm_manager'] },
+  { id: 'owner', label: 'Owner', detail: 'Everything, like an Odoo administrator: management, business numbers, scorecard, Developer, billing and settings. Also makes them an Odoo administrator, so only give it to someone you trust fully.', add: 'fieldservice.group_fsm_manager', also: [ADMIN], remove: ['fieldservice.group_fsm_manager'] },
   { id: 'dispatch', label: 'Dispatcher', detail: 'Dispatch: give out jobs, see each tech\'s day (the owner has this too)', add: 'fieldservice.group_fsm_dispatcher', remove: ['fieldservice.group_fsm_dispatcher'] },
   { id: 'office', label: 'Office', detail: 'Office: invoices, payments, quotes, customers. Gives Odoo Billing Administrator, which can do more in Odoo than a tech can.', add: 'account.group_account_manager', remove: ['account.group_account_manager'] },
   { id: 'sales', label: 'Sales', detail: 'Sales: quotes, follow-ups, renewals. Gives Odoo Sales Administrator, which can do more in Odoo than a tech can.', add: 'sales_team.group_sale_manager', remove: ['sales_team.group_sale_manager'] },
   { id: 'warehouse', label: 'Warehouse manager', detail: 'Warehouse: everything inventory, plus all the buying: ordering, purchase orders and receiving. Also gives Odoo Purchase User.', add: 'stock.group_stock_manager', also: ['purchase.group_purchase_user'], remove: ['stock.group_stock_manager', 'purchase.group_purchase_user', 'purchase.group_purchase_manager'] },
 ];
 
-const ADMIN = 'base.group_system';
 
 export interface Person {
   id: number;
@@ -78,7 +79,8 @@ function rolesOf(held: Set<number>, ids: Record<string, number>): Roles {
   const has = (x: string) => ids[x] !== undefined && held.has(ids[x]!);
   return {
     tech: has('johnsons_app.group_tech'),
-    owner: has('fieldservice.group_fsm_manager'),
+    // An Owner is an Odoo administrator too; an old Field Service manager alone still counts.
+    owner: has('fieldservice.group_fsm_manager') || has(ADMIN),
     dispatch: has('fieldservice.group_fsm_dispatcher'),
     office: has('account.group_account_manager'),
     sales: has('sales_team.group_sale_manager'),
@@ -143,6 +145,7 @@ export async function saveRoles(c: Client, personId: number, asked: Roles): Prom
       // Odoo only accepts the orders a warehouse manager makes if they can purchase too.
       for (const x of r.also ?? []) if (ids[x] !== undefined && !held.has(ids[x]!)) add(ids[x]!);
     } else if (!want[r.id] && has) {
+      if (r.id === 'owner' && ids[ADMIN] !== undefined && held.has(ids[ADMIN]!)) throw new Error('This person is an Odoo administrator. The app never removes that; do it in Odoo, Settings, Users.');
       for (const x of r.remove) if (ids[x] !== undefined && held.has(ids[x]!)) cmds.push([3, ids[x]!]);
     }
   }
