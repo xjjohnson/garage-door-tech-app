@@ -34,11 +34,11 @@ export function LabeledField({ label, hint, children }: { label: string; hint?: 
 }
 
 /** A typed text, label above. */
-export function LabeledText({ label, hint, value, onChange, testID, editable = true }: { label: string; hint?: string; value: string; onChange: (v: string) => void; testID?: string; editable?: boolean }) {
+export function LabeledText({ label, hint, value, onChange, testID, editable = true, multiline }: { label: string; hint?: string; value: string; onChange: (v: string) => void; testID?: string; editable?: boolean; multiline?: boolean }) {
   const styles = useStyles();
   return (
     <LabeledField label={label} hint={hint}>
-      <TextInput value={value} onChangeText={onChange} accessibilityLabel={label} testID={testID} editable={editable} placeholderTextColor={colors.muted} style={[styles.input, !editable && styles.inputOff]} />
+      <TextInput value={value} onChangeText={onChange} accessibilityLabel={label} testID={testID} editable={editable} multiline={multiline} placeholderTextColor={colors.muted} style={[styles.input, multiline && styles.multi, !editable && styles.inputOff]} />
     </LabeledField>
   );
 }
@@ -236,6 +236,7 @@ const useStyles = makeStyles(() => ({
   label: { fontSize: fs(14), fontWeight: '700', color: colors.muted },
   hint: { fontSize: fs(13), fontWeight: '500', color: colors.muted, lineHeight: fs(18) },
   input: { minHeight: touch.min - 4, borderRadius: radius.field, borderWidth: bw(1.5), borderColor: colors.border, paddingHorizontal: sp(12), fontSize: type.body, fontWeight: '600', color: colors.text, backgroundColor: colors.bg },
+  multi: { minHeight: touch.min * 1.6, paddingTop: sp(10), textAlignVertical: 'top' },
   inputOff: { opacity: 0.6 },
   numWrap: { flexDirection: 'row', alignItems: 'center', gap: sp(4) },
   numInput: { flex: 1, minWidth: 0, fontSize: type.body, fontWeight: '600', color: colors.text, paddingVertical: 0, height: touch.min - 8 },
