@@ -200,8 +200,8 @@ export async function sendInvoice(client: OdooClient, partnerId: number, lines: 
 /**
  * Ties an invoice to the job's Field Service order, so Odoo's "Field Service orders
  * associated to this invoice" fills in. OCA's fieldservice_account keeps the link on the
- * order (invoice_lines, the invoice's product lines); the invoice's own list is worked out
- * from it. Best effort: without that module, or if Odoo refuses, the invoice stands as is.
+ * order (invoice_lines, the invoice's product lines); the invoice's own list is filled by a
+ * second write. Best effort: without that module, or if Odoo refuses, the invoice stands as is.
  */
 export async function linkInvoiceToJob(client: Pick<OdooClient, 'call'>, moveId: number, fsmOrderId: number): Promise<boolean> {
   try {
@@ -210,6 +210,8 @@ export async function linkInvoiceToJob(client: Pick<OdooClient, 'call'>, moveId:
     const ids = (await client.call('account.move.line', 'search', [[['move_id', '=', moveId], ['display_type', '=', 'product']]])) as number[];
     if (!ids.length) return false;
     await client.call('fsm.order', 'write', [[fsmOrderId], { invoice_lines: ids.map((i) => [4, i]) }]);
+    // The invoice's own "Field Service Orders" table is a separate stored list that Odoo does not work out from the order, so it is filled here too.
+    await client.call('account.move', 'write', [[moveId], { fsm_order_ids: [[4, fsmOrderId]], fsm_order_count: 1 }]).catch(() => undefined);
     return true;
   } catch {
     return false;
