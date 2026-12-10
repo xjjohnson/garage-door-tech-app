@@ -159,7 +159,7 @@ export function useInvoiceOdoo(now: () => number = Date.now) {
       const job = jobs.find((j) => j.id === invoice.jobId);
       const pid = await partner(c, invoice.customerId ?? job?.customerId, { name: invoice.billTo, phone: job?.phone ?? '', address: invoice.address });
       const order = await orderFor(c, invoice, pid, job, opts.order);
-      state = await sendInvoice(c, pid, invoice.lines, sheet.odoo, invoiceRef(invoice), order, invoice.shipTo?.id, `invoice-${invoice.id}`, job?.odooJob?.model === 'fsm.order' ? job.odooJob.id : undefined);
+      state = await sendInvoice(c, pid, invoice.lines, sheet.odoo, invoiceRef(invoice), order, invoice.shipTo?.id, `invoice-${invoice.id}`, job?.odooJob?.model === 'fsm.order' ? job.odooJob.id : undefined, job?.earlierJob?.id);
       // Repairs flagged on the inspection that never went on this invoice become reminders for sales (best effort; the invoice is already posted).
       if (job?.inspection) offerUnsoldRepairs(c, pid, job).catch((e) => log.warn('odoo', `repair reminders for invoice ${invoiceNo(invoice)}: ${message(e)}`));
       // Kept straight away, so a failure below (or a second send from elsewhere) never posts it twice.
