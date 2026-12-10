@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Action } from './Buttons';
-import { ChipRow } from './controls';
-import { Card, Message, Meta, money, NumBox, Row, TextBox, Title, toCents, toNum, useRun } from './Dept';
+import { Message, money, toCents, toNum, useRun } from './Dept';
+import { FormCard, LabeledNumber, LabeledText, Line, PickField } from './PartForm';
+import { colors } from '../theme';
 import { listVendors, removeVendorPrice, saveVendorPrice, Vendor, VendorPrice } from '../lib/odooPurchasing';
 import { useOdoo } from '../lib/useOdoo';
 
@@ -42,38 +43,42 @@ export function VendorEditor({ templateId, rows, editable, onChanged }: { templa
       return 'Vendor price removed.';
     });
   return (
-    <Card testID="product-vendors">
-      <Title>Vendors</Title>
+    <FormCard title="Vendors" testID="product-vendors">
       <Message msg={msg} testID="product-vendor-message" />
+      {rows.length === 0 && !draft ? <Line muted>No vendor prices yet.</Line> : null}
       {rows.map((v) => (
-        <Row key={v.id}>
-          <View style={{ flex: 1 }}>
-            <Meta>{`${v.vendor} · ${money(v.priceCents)}${v.minQty > 1 ? ` from ${v.minQty}` : ''}${v.code ? ` · ${v.code}` : ''}`}</Meta>
+        <View key={v.id} style={{ gap: 10, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.line }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+            <Text style={{ flex: 1, fontSize: 17, fontWeight: '800', color: colors.text }}>{v.vendor}</Text>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>{money(v.priceCents)}</Text>
           </View>
+          {v.minQty > 1 || v.code ? <Line muted>{[v.minQty > 1 ? `From ${v.minQty}` : '', v.code ? `Their code ${v.code}` : ''].filter(Boolean).join(' · ')}</Line> : null}
           {editable ? (
-            <>
-              <Action label="Change" onPress={() => setDraft({ id: v.id, vendorId: v.vendorId, vendor: v.vendor, price: String(v.priceCents / 100), min: String(v.minQty), code: v.code, delay: String(v.delay) })} testID={`product-vendor-edit-${v.id}`} />
-              <Action label="Remove" disabled={busy !== null} onPress={() => drop(v.id)} testID={`product-vendor-remove-${v.id}`} />
-            </>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}><Action label="Change" onPress={() => setDraft({ id: v.id, vendorId: v.vendorId, vendor: v.vendor, price: String(v.priceCents / 100), min: String(v.minQty), code: v.code, delay: String(v.delay) })} testID={`product-vendor-edit-${v.id}`} grow /></View>
+              <View style={{ flex: 1 }}><Action label="Remove" disabled={busy !== null} onPress={() => drop(v.id)} testID={`product-vendor-remove-${v.id}`} grow /></View>
+            </View>
           ) : null}
-        </Row>
+        </View>
       ))}
       {editable && !draft ? <Action label="Add a vendor price" onPress={() => setDraft({ vendor: '', price: '', min: '', code: '', delay: '' })} testID="product-vendor-add" /> : null}
       {draft ? (
-        <View style={{ gap: 8 }} testID="product-vendor-draft">
-          {!draft.id ? <ChipRow scroll compact options={vendors.map((v) => ({ label: v.name, value: v.id }))} value={draft.vendorId ?? 0} onChange={(id) => setDraft({ ...draft, vendorId: id, vendor: vendors.find((v) => v.id === id)?.name ?? '' })} testID="product-vendor-pick" /> : <Meta>{draft.vendor}</Meta>}
-          <Row>
-            <NumBox label="Price $" value={draft.price} onChange={(price) => setDraft({ ...draft, price })} testID="product-vendor-price" />
-            <NumBox label="From qty" value={draft.min} onChange={(min) => setDraft({ ...draft, min })} testID="product-vendor-min" />
-            <NumBox label="Days" value={draft.delay} onChange={(delay) => setDraft({ ...draft, delay })} testID="product-vendor-delay" width={80} />
-          </Row>
-          <TextBox label="Vendor's part code" value={draft.code} onChange={(code) => setDraft({ ...draft, code })} testID="product-vendor-code" />
-          <Row>
-            <Action primary label={busy === 'vendor' ? 'Saving…' : 'Save to Odoo'} disabled={busy !== null} onPress={save} testID="product-vendor-save" />
-            <Action label="Cancel" onPress={() => setDraft(null)} testID="product-vendor-cancel" />
-          </Row>
+        <View style={{ gap: 14 }} testID="product-vendor-draft">
+          {!draft.id ? (
+            <PickField label="Vendor" options={vendors.map((v) => ({ id: v.id, name: v.name }))} values={draft.vendorId ? [draft.vendorId] : []} onChange={(v) => setDraft({ ...draft, vendorId: v[0], vendor: vendors.find((x) => x.id === v[0])?.name ?? '' })} noneLabel="Pick a vendor" testID="product-vendor-pick" />
+          ) : <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>{draft.vendor}</Text>}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}><LabeledNumber label="Price" prefix="$" value={draft.price} onChange={(price) => setDraft({ ...draft, price })} testID="product-vendor-price" /></View>
+            <View style={{ flex: 1 }}><LabeledNumber label="From qty" value={draft.min} onChange={(min) => setDraft({ ...draft, min })} testID="product-vendor-min" /></View>
+            <View style={{ flex: 1 }}><LabeledNumber label="Days" value={draft.delay} onChange={(delay) => setDraft({ ...draft, delay })} testID="product-vendor-delay" /></View>
+          </View>
+          <LabeledText label="Vendor's part code" value={draft.code} onChange={(code) => setDraft({ ...draft, code })} testID="product-vendor-code" />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}><Action label="Cancel" onPress={() => setDraft(null)} testID="product-vendor-cancel" grow /></View>
+            <View style={{ flex: 1.4 }}><Action primary label={busy === 'vendor' ? 'Saving…' : 'Save to Odoo'} disabled={busy !== null} onPress={save} testID="product-vendor-save" grow /></View>
+          </View>
         </View>
       ) : null}
-    </Card>
+    </FormCard>
   );
 }
