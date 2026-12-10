@@ -19,6 +19,7 @@ import { useMaintenancePlans } from '../lib/useMaintenancePlans';
 import { toTicketPlan } from '../components/PlanRow';
 import { setPlan } from '../lib/ticket';
 import { useOdoo } from '../lib/useOdoo';
+import { coverText, fetchCover, Cover, fetchEarlierJobs, EarlierJob } from '../lib/jobLinks';
 import { fetchOpenOrders, OpenOrder, ticketFromOrder } from '../lib/odooOpenOrders';
 import { formatMoney } from '../lib/prices';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
@@ -56,14 +57,27 @@ export function NewJobScreen() {
   // Work waiting on approval, or approved and not invoiced: this job can pick up that order instead of starting a new ticket.
   const [orders, setOrders] = useState<OpenOrder[]>([]);
   const [orderPick, setOrderPick] = useState<OpenOrder | null>(null);
+  // Closed jobs for this customer: a warranty callback can say which one it is about. Shown only when there are some.
+  const [earlier, setEarlier] = useState<(EarlierJob & { stage: string; when?: number })[]>([]);
+  const [earlierPick, setEarlierPick] = useState<EarlierJob | null>(null);
+  const [earlierOpen, setEarlierOpen] = useState(false);
+  const [cover, setCover] = useState<Cover | undefined>(undefined);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const partnerId = picked?.odooId;
   useEffect(() => {
     setOrderPick(null);
     setOrders([]);
+    setEarlier([]);
+    setEarlierPick(null);
+    setEarlierOpen(false);
+    setCover(undefined);
     if (!client || !partnerId) return;
     let live = true;
+    fetchCover(client, partnerId).then((r) => live && setCover(r)).catch(() => undefined);
+    fetchEarlierJobs(client, partnerId)
+      .then((r) => live && setEarlier(r))
+      .catch((e) => log.warn('job', `couldn't list earlier jobs: ${e instanceof Error ? e.message : String(e)}`));
     fetchOpenOrders(client, partnerId)
       .then((r) => live && setOrders(r))
       .catch((e) => log.warn('job', `couldn't list open orders: ${e instanceof Error ? e.message : String(e)}`));
@@ -115,7 +129,7 @@ export function NewJobScreen() {
       }
       setLinking(false);
     }
-    const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: name, address, phone, notes: '' }, { title: '' }, { what, customerId: picked?.id });
+    const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: name, address, phone, notes: '' }, { title: '' }, { what, customerId: picked?.id, ...(earlierPick ? { earlierJob: { id: earlierPick.id, name: earlierPick.name } } : {}) });
     if (linked) {
       const t = linked;
       setOdooOrder(job.id, t.order!);
@@ -208,6 +222,33 @@ export function NewJobScreen() {
           ))}
           {orderPick ? <Text style={styles.meta}>The order's items become this job's ticket. Create invoice ties the invoice to {orderPick.name}.</Text> : null}
           {linkError ? <Text style={styles.meta} testID="new-job-order-error">{linkError}</Text> : null}
+        </>
+      ) : null}
+      {earlier.length ? (
+        <>
+          <Pressable onPress={() => setEarlierOpen((o) => !o)} accessibilityRole="button" testID="new-job-earlier-toggle" style={({ pressed }) => [styles.suggestion, earlierPick && styles.picked, pressed && styles.pressed]}>
+            <Text style={styles.suggestName}>{earlierPick ? `Warranty callback for ${earlierPick.name}` : 'Is this a warranty callback?'}</Text>
+            <Text style={styles.suggestSub}>{[earlierPick ? 'Tap to change' : 'Pick the earlier job it is about', coverText(cover, Date.now())?.text].filter(Boolean).join(' · ')}</Text>
+          </Pressable>
+          {earlierOpen || earlierPick ? (
+            <>
+              {earlierOpen ? (
+                <>
+                  <Pressable onPress={() => { setEarlierPick(null); setEarlierOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: !earlierPick }} testID="new-job-earlier-none" style={({ pressed }) => [styles.suggestion, !earlierPick && styles.picked, pressed && styles.pressed]}>
+                    <Text style={styles.suggestName}>No, a new problem</Text>
+                  </Pressable>
+                  {earlier.map((e) => (
+                    <Pressable key={e.id} onPress={() => { setEarlierPick(e); setEarlierOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: earlierPick?.id === e.id }} testID={`new-job-earlier-${e.id}`} style={({ pressed }) => [styles.suggestion, earlierPick?.id === e.id && styles.picked, pressed && styles.pressed]}>
+                      <Text style={styles.suggestName}>{e.name}</Text>
+                      <Text style={styles.suggestSub}>{[e.stage, e.when ? new Date(e.when).toLocaleDateString() : ''].filter(Boolean).join(' · ')}</Text>
+                    </Pressable>
+                  ))}
+                </>
+              ) : null}
+              {earlierPick && coverText(cover, Date.now())?.expired ? <Text style={styles.meta} testID="new-job-cover-expired">{coverText(cover, Date.now())!.text}</Text> : null}
+              {earlierPick ? <Text style={styles.meta}>Closing this job files it as a Warranty visit, listed on {earlierPick.name}'s invoice.</Text> : null}
+            </>
+          ) : null}
         </>
       ) : null}
       <Action label={linking ? 'Reading the order...' : when === 'now' ? 'Start job' : 'Save and book'} primary disabled={!canStart || linking} onPress={start} testID="new-job-start" />

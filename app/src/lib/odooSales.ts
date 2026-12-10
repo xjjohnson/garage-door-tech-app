@@ -10,6 +10,7 @@
  * product, made in Odoo the first time it's needed. Odoo applies its own taxes
  * for each product, so the Odoo total is shown back on the phone.
  */
+import { addJobToInvoice } from './jobLinks';
 import { addonHas } from './addonStatus';
 import { createOnce } from './addonCreate';
 import type { OdooClient } from './odoo';
@@ -171,7 +172,7 @@ export async function confirmOrderFor(client: OdooClient, partnerId: number, lin
  * Sends an invoice and posts it. When the job's sales order is in Odoo, the
  * invoice lines are tied to its lines, so Odoo shows the order as invoiced.
  */
-export async function sendInvoice(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, order?: OdooRef, shipId?: number, requestId?: string, fsmOrderId?: number): Promise<OdooInvoiceState> {
+export async function sendInvoice(client: OdooClient, partnerId: number, lines: QuoteLine[], links: Record<string, OdooLink>, ref: string, order?: OdooRef, shipId?: number, requestId?: string, fsmOrderId?: number, earlierJobId?: number): Promise<OdooInvoiceState> {
   const vals = await prepare(client, lines, links, 'quantity');
   if (order) {
     const orderLines = (await client.call('sale.order.line', 'search_read', [[['order_id', '=', order.id], ['display_type', '=', false]]], { fields: ['id'], order: 'sequence asc, id asc' })) as { id: number }[];
@@ -193,7 +194,11 @@ export async function sendInvoice(client: OdooClient, partnerId: number, lines: 
   // With the add-on the request id makes a resend after a lost reply return the first invoice. Posting an already posted invoice does nothing.
   const id = requestId && addonHas('request_ids') ? await createOnce(client, 'account.move', requestId, moveVals) : ((await client.call('account.move', 'create', [moveVals])) as number);
   await postMove(client, id);
-  if (fsmOrderId) await linkInvoiceToJob(client, id, fsmOrderId);
+  if (fsmOrderId) {
+    await linkInvoiceToJob(client, id, fsmOrderId);
+    // Every other job on the same quotation (a job closed as a quote, then the one that finished it) and the job a warranty callback is about are listed on the invoice too.
+    await linkRelatedJobs(client, id, fsmOrderId, order?.id, earlierJobId);
+  }
   return readInvoice(client, id, []);
 }
 
@@ -215,6 +220,21 @@ export async function linkInvoiceToJob(client: Pick<OdooClient, 'call'>, moveId:
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Lists the other jobs tied to the quotation, and the earlier job of a callback, on the invoice. Best effort. */
+export async function linkRelatedJobs(client: Pick<OdooClient, 'call'>, moveId: number, fsmOrderId: number, orderId?: number, earlierJobId?: number): Promise<void> {
+  try {
+    const others = new Set<number>();
+    if (orderId) {
+      const rows = (await client.call('fsm.order', 'search', [[['sale_id', '=', orderId], ['id', '!=', fsmOrderId]]])) as number[];
+      rows.forEach((r) => others.add(r));
+    }
+    if (earlierJobId && earlierJobId !== fsmOrderId) others.add(earlierJobId);
+    for (const id of others) await addJobToInvoice(client, moveId, id);
+  } catch {
+    // The invoice is posted and linked to its own job; the extra links are a nice-to-have.
   }
 }
 

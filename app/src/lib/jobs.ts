@@ -65,6 +65,8 @@ interface JobBase extends JobDetails {
   estimates?: Ticket[];
   /** What Odoo was last told about this job after it was made there (src/lib/odooJobs.ts, pushJobChanges). */
   odooSent?: OdooSent;
+  /** A warranty callback: the earlier Field Service job this visit is about (src/lib/jobLinks.ts). */
+  earlierJob?: { id: number; name: string };
 }
 
 /** The notes, steps and done state last written to the job's Odoo order. */
@@ -74,12 +76,16 @@ export interface OdooSent {
   done: boolean;
   /** Odoo's reason for not closing the order, until the job is closed or reopened (src/lib/odooCloseRules.ts). */
   closeNeeds?: string;
+  /** The quotation (sale order id) already written on the job in Odoo. */
+  order?: number;
+  /** The earlier job (id) the callback notes were already written for. */
+  earlier?: number;
 }
 
 export function parseOdooSent(v: unknown): OdooSent | undefined {
   const r = v as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || typeof r.notes !== 'string') return undefined;
-  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}) };
+  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}), ...(typeof r.order === 'number' ? { order: r.order } : {}), ...(typeof r.earlier === 'number' ? { earlier: r.earlier } : {}) };
 }
 
 /** When the tech tapped On my way, Arrived and Work done, ms. */
@@ -240,10 +246,16 @@ export function parseJobs(raw: string | null): Job[] {
       ...(parseTicket(j.ticket) ? { ticket: parseTicket(j.ticket) } : {}),
       ...(parseEstimates(j.estimates).length ? { estimates: parseEstimates(j.estimates) } : {}),
       ...(parseOdooSent(j.odooSent) ? { odooSent: parseOdooSent(j.odooSent) } : {}),
+      ...(parseEarlier(j.earlierJob) ? { earlierJob: parseEarlier(j.earlierJob) } : {}),
     };
     out.push({ ...base, mode, form: restoreForm<object>(MODE_DEFAULTS[mode], j.form) } as Job);
   }
   return out;
+}
+
+function parseEarlier(v: unknown): { id: number; name: string } | undefined {
+  const r = v as Record<string, unknown> | null;
+  return r && typeof r === 'object' && typeof r.id === 'number' && typeof r.name === 'string' ? { id: r.id, name: r.name } : undefined;
 }
 
 function parseSteps(v: unknown): JobSteps | undefined {
