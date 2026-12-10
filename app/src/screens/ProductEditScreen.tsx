@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Action } from '../components/Buttons';
 import { Message, Note, toCents, toNum, useRun } from '../components/Dept';
+import { ExtraFields, hasAny } from '../components/ExtraFields';
 import { Dock } from '../components/Page';
 import { FormCard, InfoRow, LabeledNumber, LabeledText, Line, PickField, SaveBar, SegmentField, TabStrip, ToggleRow } from '../components/PartForm';
 import { VendorEditor } from '../components/VendorEditor';
 import { Choice, listAccounts, listCategories, listRoutes, listTaxes, listUoms, TaxChoice, ProductForm, productChanges, ProductOverview, ProductPage, readProductOverview, readProductPage, saveProductPage, setProductActive, setProductPhoto } from '../lib/odooProduct';
+import { ChangeEntry, Extras, extraChanges, readChanges, readExtras, saveExtras, Val, Values } from '../lib/odooProductExtra';
 import { useAttachments } from '../lib/useAttachments';
 import { useDepartments } from '../lib/useDepartments';
 import { colors } from '../theme';
@@ -27,6 +29,9 @@ export function ProductEditScreen({ productId }: { productId: number }) {
   const [taxes, setTaxes] = useState<{ sale: TaxChoice[]; purchase: TaxChoice[] }>({ sale: [], purchase: [] });
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
+  const [extras, setExtras] = useState<Extras | null>(null);
+  const [xnow, setXnow] = useState<Values>({});
+  const [log, setLog] = useState<ChangeEntry[] | null>(null);
   const [ov, setOv] = useState<ProductOverview | null>(null);
   const [lists, setLists] = useState<{ uoms: Choice[]; routes: Choice[]; income: Choice[]; expense: Choice[] }>({ uoms: [], routes: [], income: [], expense: [] });
   const canEdit = access.owner || access.warehouse || access.purchasing || access.pricing;
@@ -38,6 +43,11 @@ export function ProductEditScreen({ productId }: { productId: number }) {
         setPage(p);
         setForm(p.form);
         setReorder(p.reorder ? { min: String(p.reorder.min), max: String(p.reorder.max) } : null);
+        readExtras(client, productId).then((x) => {
+          setExtras(x);
+          setXnow(x.values);
+        }, () => undefined);
+        if (p.templateId) readChanges(client, p.templateId).then(setLog, () => setLog([]));
       },
       (e) => setError(e instanceof Error ? e.message : String(e)),
     );
@@ -58,16 +68,19 @@ export function ProductEditScreen({ productId }: { productId: number }) {
   if (!page || !form) return <Note>Reading the part…</Note>;
 
   const nextReorder = reorder && page.reorder ? { min: toNum(reorder.min) ?? page.reorder.min, max: toNum(reorder.max) ?? page.reorder.max } : undefined;
-  const changed = Object.keys(productChanges(page.form, form, page.has)).length > 0 || (!!nextReorder && (nextReorder.min !== page.reorder!.min || nextReorder.max !== page.reorder!.max));
+  const xChanges = extras ? extraChanges(extras.present, extras.values, xnow) : {};
+  const changed = Object.keys(xChanges).length > 0 || Object.keys(productChanges(page.form, form, page.has)).length > 0 || (!!nextReorder && (nextReorder.min !== page.reorder!.min || nextReorder.max !== page.reorder!.max));
   const set = (patch: Partial<ProductForm>) => setForm((f) => (f ? { ...f, ...patch } : f));
   const save = () =>
     run('save', async () => {
-      const n = await saveProductPage(client, page, form, nextReorder);
+      const nx = await saveExtras(client, productId, xChanges);
+      const n = nx + (await saveProductPage(client, page, form, nextReorder));
       load();
       return `Saved ${n} change${n === 1 ? '' : 's'} in Odoo.`;
     });
   const discard = () => {
     setForm(page.form);
+    if (extras) setXnow(extras.values);
     setReorder(page.reorder ? { min: String(page.reorder.min), max: String(page.reorder.max) } : null);
   };
   const photo = () =>
@@ -82,6 +95,9 @@ export function ProductEditScreen({ productId }: { productId: number }) {
     });
 
   const ro = !canEdit;
+  const setX = (name: string, v: Val) => setXnow((x) => ({ ...x, [name]: v }));
+  const xf = (t: 'general' | 'sales' | 'buy' | 'stock' | 'online' | 'notes') => (extras ? <ExtraFields tab={t} extras={extras} values={xnow} onChange={setX} editable={canEdit} /> : null);
+  const tabs = TABS.filter((t) => (t.value === 'online' ? hasAny('online', extras) : true));
   const named = (list: { id: number; name: string }[]) => list.map((x) => ({ id: x.id, name: x.name }));
   return (
     <View style={{ gap: 14 }} testID="product-edit">
@@ -92,7 +108,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
       {!page.active ? <Note>This part is archived in Odoo. Old quotes and invoices keep it.</Note> : null}
       <Message msg={msg} testID="product-message" />
       {ro ? <Note>You can look at this part. Changing it needs the Warehouse or management role.</Note> : null}
-      <TabStrip tabs={TABS} value={tab} onChange={setTab} testID="product-tabs" />
+      <TabStrip tabs={tabs} value={tab} onChange={setTab} testID="product-tabs" />
       {tab === 'overview' ? <Overview page={page} form={form} ov={ov} /> : null}
       {tab === 'general' ? (
         <View style={{ gap: 14 }} testID="product-tab-general">
@@ -119,6 +135,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
               {page.has.has('purchase_ok') ? <ToggleRow label="Can be bought" value={form.canBuy} onChange={(v) => set({ canBuy: v })} testID="product-can-buy" editable={!ro} /> : null}
             </FormCard>
           ) : null}
+          {xf('general')}
         </View>
       ) : null}
       {tab === 'sales' ? (
@@ -143,6 +160,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
               <PickField label="Income account" hint="Choose Not set to use the category's." clearLabel="Not set (use the category's)" options={named(lists.income)} values={form.incomeAccountId ? [form.incomeAccountId] : []} onChange={(v) => set({ incomeAccountId: v[0] ?? null })} testID="product-income" />
             </FormCard>
           ) : null}
+          {xf('sales')}
         </View>
       ) : null}
       {tab === 'buy' ? (
@@ -159,6 +177,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
             ) : null}
           </FormCard>
           {page.templateId ? <VendorEditor templateId={page.templateId} rows={page.vendors} editable={canEdit} onChanged={load} /> : null}
+          {xf('buy')}
         </View>
       ) : null}
       {tab === 'stock' ? (
@@ -186,8 +205,11 @@ export function ProductEditScreen({ productId }: { productId: number }) {
               </View>
             </FormCard>
           ) : null}
+          {xf('stock')}
         </View>
       ) : null}
+      {tab === 'online' ? <View style={{ gap: 14 }} testID="product-tab-online">{xf('online')}</View> : null}
+      {tab === 'changes' ? <Changes log={log} /> : null}
       {tab === 'notes' ? (
         <View style={{ gap: 14 }} testID="product-tab-notes">
           {page.has.has('description_picking') ? (
@@ -195,6 +217,7 @@ export function ProductEditScreen({ productId }: { productId: number }) {
               <LabeledText label="Note for the person picking it" value={form.pickingNote} onChange={(v) => set({ pickingNote: v })} testID="product-picking-note" editable={!ro} />
             </FormCard>
           ) : null}
+          {xf('notes')}
           {canEdit ? (
             <FormCard title="Archive">
               <Line muted>{page.active ? 'Archiving hides the part from new quotes. Old quotes and invoices keep it.' : 'This part is archived.'}</Line>
@@ -212,14 +235,16 @@ export function ProductEditScreen({ productId }: { productId: number }) {
   );
 }
 
-type Tab = 'overview' | 'general' | 'sales' | 'buy' | 'stock' | 'notes';
+type Tab = 'overview' | 'general' | 'sales' | 'buy' | 'stock' | 'online' | 'notes' | 'changes';
 const TABS: { label: string; value: Tab }[] = [
   { label: 'Overview', value: 'overview' },
   { label: 'General', value: 'general' },
   { label: 'Sales', value: 'sales' },
   { label: 'Buy', value: 'buy' },
   { label: 'Stock', value: 'stock' },
+  { label: 'Online', value: 'online' },
   { label: 'Notes', value: 'notes' },
+  { label: 'Changes', value: 'changes' },
 ];
 const TYPES = [{ label: 'Goods', value: 'consu' }, { label: 'Service', value: 'service' }, { label: 'Combo', value: 'combo' }];
 const TRACKING = [{ label: 'Quantity', value: 'none' }, { label: 'Lots', value: 'lot' }, { label: 'Serials', value: 'serial' }];
@@ -278,4 +303,20 @@ function Overview({ page, form, ov }: { page: ProductPage; form: ProductForm; ov
 /** The chosen taxes in one readable line, with a Change button that opens the short list. */
 function TaxPicker({ label, hint, choices, values, onChange, testID }: { label: string; hint?: string; choices: TaxChoice[]; values: number[]; onChange: (v: number[]) => void; testID: string }) {
   return <PickField label={label} hint={hint} multi noneLabel="No tax" options={choices.map((t) => ({ id: t.id, name: t.name }))} values={values} onChange={onChange} testID={testID} />;
+}
+
+/** Odoo's own history of the part: who changed what, newest first. */
+function Changes({ log }: { log: ChangeEntry[] | null }) {
+  if (log === null) return <Note>Reading the history…</Note>;
+  if (log.length === 0) return <FormCard title="Changes" testID="product-tab-changes"><Line muted>Odoo has no history on this part yet.</Line></FormCard>;
+  return (
+    <View style={{ gap: 14 }} testID="product-tab-changes">
+      {log.map((e) => (
+        <FormCard key={e.id} title={`${e.date}${e.who ? ` · ${e.who}` : ''}`}>
+          {e.text ? <Line>{e.text}</Line> : null}
+          {e.lines.map((l, i) => <InfoRow key={i} label={l.field} value={`${l.from || 'empty'} → ${l.to || 'empty'}`} />)}
+        </FormCard>
+      ))}
+    </View>
+  );
 }
