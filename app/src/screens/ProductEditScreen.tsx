@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Switch, View } from 'react-native';
-import { Text } from '../components/AppText';
+import { Text, View } from 'react-native';
 import { Action } from '../components/Buttons';
-import { ChipRow, MultiChipRow } from '../components/controls';
-import { Card, Message, Meta, Note, NumBox, Row, TextBox, Title, toCents, toNum, useRun } from '../components/Dept';
+import { Message, Note, toCents, toNum, useRun } from '../components/Dept';
 import { Dock } from '../components/Page';
+import { FormCard, InfoRow, LabeledNumber, LabeledText, Line, PickField, SaveBar, SegmentField, TabStrip, ToggleRow } from '../components/PartForm';
 import { VendorEditor } from '../components/VendorEditor';
 import { Choice, listAccounts, listCategories, listRoutes, listTaxes, listUoms, TaxChoice, ProductForm, productChanges, ProductOverview, ProductPage, readProductOverview, readProductPage, saveProductPage, setProductActive, setProductPhoto } from '../lib/odooProduct';
 import { useAttachments } from '../lib/useAttachments';
 import { useDepartments } from '../lib/useDepartments';
+import { colors } from '../theme';
 import { useOdoo } from '../lib/useOdoo';
 
 /**
@@ -81,86 +81,131 @@ export function ProductEditScreen({ productId }: { productId: number }) {
       return 'Photo saved on the part in Odoo.';
     });
 
+  const ro = !canEdit;
+  const named = (list: { id: number; name: string }[]) => list.map((x) => ({ id: x.id, name: x.name }));
   return (
-    <View style={{ gap: 10 }} testID="product-edit">
-      <Title>{form.name || 'Part'}</Title>
+    <View style={{ gap: 14 }} testID="product-edit">
+      <View style={{ gap: 2 }}>
+        <Text style={{ fontSize: 22, fontWeight: '800', color: colors.text }} testID="product-name-title">{form.name || 'Part'}</Text>
+        {form.code ? <Text style={{ fontSize: 14, fontWeight: '600', color: colors.muted }}>{form.code}</Text> : null}
+      </View>
       {!page.active ? <Note>This part is archived in Odoo. Old quotes and invoices keep it.</Note> : null}
       <Message msg={msg} testID="product-message" />
-      {!canEdit ? <Note>You can look at this part. Changing it needs the Warehouse or management role.</Note> : null}
-      <ChipRow options={TABS} value={tab} onChange={setTab} fit testID="product-tabs" />
+      {ro ? <Note>You can look at this part. Changing it needs the Warehouse or management role.</Note> : null}
+      <TabStrip tabs={TABS} value={tab} onChange={setTab} testID="product-tabs" />
       {tab === 'overview' ? <Overview page={page} form={form} ov={ov} /> : null}
       {tab === 'general' ? (
-        <View style={{ gap: 10 }} testID="product-tab-general">
-          {media && canEdit ? <Action label={busy === 'photo' ? 'Saving the photo…' : page.hasPhoto ? 'Take a new photo' : 'Take a photo'} disabled={busy !== null} onPress={photo} testID="product-photo" /> : null}
-          <TextBox label="Name" value={form.name} onChange={(v) => set({ name: v })} testID="product-name" />
-          <TextBox label="Internal reference" value={form.code} onChange={(v) => set({ code: v })} testID="product-code" />
-          <TextBox label="Barcode" value={form.barcode} onChange={(v) => set({ barcode: v })} testID="product-barcode" />
-          {page.has.has('type') ? <><Meta>Type</Meta><ChipRow options={TYPES} value={form.type} onChange={(v) => set({ type: v })} fit testID="product-type" /></> : null}
-          {cats.length > 0 ? <><Meta>Category</Meta><ChipRow options={cats.map((c) => ({ label: c.name, value: String(c.id) }))} value={String(form.categoryId ?? '')} onChange={(v) => set({ categoryId: Number(v) })} scroll testID="product-category" /></> : page.categoryName ? <Meta>{`Category: ${page.categoryName}`}</Meta> : null}
-          {page.has.has('uom_id') ? (lists.uoms.length > 0 && canEdit ? <><Meta>Unit of measure</Meta><ChipRow options={lists.uoms.map((u) => ({ label: u.name, value: String(u.id) }))} value={String(form.uomId ?? '')} onChange={(v) => set({ uomId: Number(v) })} scroll testID="product-uom" /></> : page.uomName ? <Meta>{`Unit of measure: ${page.uomName}`}</Meta> : null) : null}
-          {page.has.has('sale_ok') ? <Toggle label="Can be sold" value={form.canSell} onChange={(v) => set({ canSell: v })} testID="product-can-sell" /> : null}
-          {page.has.has('purchase_ok') ? <Toggle label="Can be bought" value={form.canBuy} onChange={(v) => set({ canBuy: v })} testID="product-can-buy" /> : null}
+        <View style={{ gap: 14 }} testID="product-tab-general">
+          <FormCard title="The part">
+            {media && canEdit ? <Action label={busy === 'photo' ? 'Saving the photo…' : page.hasPhoto ? 'Take a new photo' : 'Take a photo'} disabled={busy !== null} onPress={photo} testID="product-photo" /> : null}
+            <LabeledText label="Name" value={form.name} onChange={(v) => set({ name: v })} testID="product-name" editable={!ro} />
+            <LabeledText label="Internal reference" value={form.code} onChange={(v) => set({ code: v })} testID="product-code" editable={!ro} />
+            <LabeledText label="Barcode" value={form.barcode} onChange={(v) => set({ barcode: v })} testID="product-barcode" editable={!ro} />
+          </FormCard>
+          <FormCard title="What kind">
+            {page.has.has('type') ? <SegmentField label="Type" options={TYPES} value={form.type} onChange={(v) => set({ type: v })} testID="product-type" editable={!ro} /> : null}
+            {cats.length > 0 ? (
+              <PickField label="Category" options={named(cats)} values={form.categoryId ? [form.categoryId] : []} onChange={(v) => set({ categoryId: v[0] ?? null })} editable={canEdit} testID="product-category" />
+            ) : page.categoryName ? <InfoRow label="Category" value={page.categoryName} /> : null}
+            {page.has.has('uom_id') ? (
+              lists.uoms.length > 0 && canEdit ? (
+                <PickField label="Unit of measure" options={named(lists.uoms)} values={form.uomId ? [form.uomId] : []} onChange={(v) => set({ uomId: v[0] ?? null })} testID="product-uom" />
+              ) : page.uomName ? <InfoRow label="Unit of measure" value={page.uomName} /> : null
+            ) : null}
+          </FormCard>
+          {page.has.has('sale_ok') || page.has.has('purchase_ok') ? (
+            <FormCard title="Where it can be used">
+              {page.has.has('sale_ok') ? <ToggleRow label="Can be sold" value={form.canSell} onChange={(v) => set({ canSell: v })} testID="product-can-sell" editable={!ro} /> : null}
+              {page.has.has('purchase_ok') ? <ToggleRow label="Can be bought" value={form.canBuy} onChange={(v) => set({ canBuy: v })} testID="product-can-buy" editable={!ro} /> : null}
+            </FormCard>
+          ) : null}
         </View>
       ) : null}
       {tab === 'sales' ? (
-        <View style={{ gap: 10 }} testID="product-tab-sales">
-          <Row>
-            <NumBox label="Sale price $" value={String(form.priceCents / 100)} onChange={(v) => set({ priceCents: toCents(v) ?? form.priceCents })} testID="product-price" />
-            <NumBox label="Cost $" value={String(form.costCents / 100)} onChange={(v) => set({ costCents: toCents(v) ?? form.costCents })} testID="product-cost" />
-          </Row>
-          {canEdit && taxes.sale.length > 0 && page.has.has('taxes_id') ? (
-            <TaxPicker title="Sales taxes (Odoo applies them)" choices={taxes.sale} values={form.salesTaxIds} onChange={(v) => set({ salesTaxIds: v })} testID="product-sales-taxes" />
-          ) : page.salesTaxes.length ? (
-            <Meta>{`Sales taxes as Odoo has them: ${page.salesTaxes.join(', ')}.`}</Meta>
+        <View style={{ gap: 14 }} testID="product-tab-sales">
+          <FormCard title="Price">
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}><LabeledNumber label="Sale price" prefix="$" value={String(form.priceCents / 100)} onChange={(v) => set({ priceCents: toCents(v) ?? form.priceCents })} testID="product-price" editable={!ro} /></View>
+              <View style={{ flex: 1 }}><LabeledNumber label="Cost" prefix="$" value={String(form.costCents / 100)} onChange={(v) => set({ costCents: toCents(v) ?? form.costCents })} testID="product-cost" editable={!ro} /></View>
+            </View>
+            {canEdit && taxes.sale.length > 0 && page.has.has('taxes_id') ? (
+              <TaxPicker label="Sales taxes" hint="Odoo applies them to the quote." choices={taxes.sale} values={form.salesTaxIds} onChange={(v) => set({ salesTaxIds: v })} testID="product-sales-taxes" />
+            ) : page.salesTaxes.length ? (
+              <InfoRow label="Sales taxes (from Odoo)" value={page.salesTaxes.join(', ')} />
+            ) : null}
+          </FormCard>
+          <FormCard title="On the quote">
+            {page.has.has('description_sale') ? <LabeledText label="Sales description" hint="Shows on quotes." value={form.description} onChange={(v) => set({ description: v })} testID="product-description" editable={!ro} /> : null}
+            {page.has.has('sale_delay') ? <LabeledNumber label="Customer lead time" suffix="days" value={String(form.leadDays)} onChange={(v) => set({ leadDays: toNum(v) ?? form.leadDays })} testID="product-lead" editable={!ro} /> : null}
+          </FormCard>
+          {page.has.has('property_account_income_id') && lists.income.length > 0 && canEdit ? (
+            <FormCard title="Books">
+              <PickField label="Income account" hint="Choose Not set to use the category's." clearLabel="Not set (use the category's)" options={named(lists.income)} values={form.incomeAccountId ? [form.incomeAccountId] : []} onChange={(v) => set({ incomeAccountId: v[0] ?? null })} testID="product-income" />
+            </FormCard>
           ) : null}
-          {page.has.has('description_sale') ? <TextBox label="Sales description (shows on quotes)" value={form.description} onChange={(v) => set({ description: v })} testID="product-description" /> : null}
-          {page.has.has('sale_delay') ? <NumBox label="Customer lead time (days)" value={String(form.leadDays)} onChange={(v) => set({ leadDays: toNum(v) ?? form.leadDays })} testID="product-lead" width={140} /> : null}
-          {page.has.has('property_account_income_id') && lists.income.length > 0 && canEdit ? <><Meta>Income account (blank uses the category's)</Meta><ChipRow options={lists.income.map((a) => ({ label: a.name, value: String(a.id) }))} value={String(form.incomeAccountId ?? '')} onChange={(v) => set({ incomeAccountId: Number(v) })} scroll testID="product-income" /></> : null}
         </View>
       ) : null}
       {tab === 'buy' ? (
-        <View style={{ gap: 10 }} testID="product-tab-buy">
-          {canEdit && taxes.purchase.length > 0 && page.has.has('supplier_taxes_id') ? (
-            <TaxPicker title="Purchase taxes" choices={taxes.purchase} values={form.purchaseTaxIds} onChange={(v) => set({ purchaseTaxIds: v })} testID="product-purchase-taxes" />
-          ) : page.purchaseTaxes.length ? (
-            <Meta>{`Purchase taxes as Odoo has them: ${page.purchaseTaxes.join(', ')}.`}</Meta>
-          ) : null}
-          {page.has.has('description_purchase') ? <TextBox label="Description on purchase orders" value={form.purchaseNote} onChange={(v) => set({ purchaseNote: v })} testID="product-purchase-note" /> : null}
-          {page.has.has('property_account_expense_id') && lists.expense.length > 0 && canEdit ? <><Meta>Expense account (blank uses the category's)</Meta><ChipRow options={lists.expense.map((a) => ({ label: a.name, value: String(a.id) }))} value={String(form.expenseAccountId ?? '')} onChange={(v) => set({ expenseAccountId: Number(v) })} scroll testID="product-expense" /></> : null}
+        <View style={{ gap: 14 }} testID="product-tab-buy">
+          <FormCard title="Buying">
+            {canEdit && taxes.purchase.length > 0 && page.has.has('supplier_taxes_id') ? (
+              <TaxPicker label="Purchase taxes" choices={taxes.purchase} values={form.purchaseTaxIds} onChange={(v) => set({ purchaseTaxIds: v })} testID="product-purchase-taxes" />
+            ) : page.purchaseTaxes.length ? (
+              <InfoRow label="Purchase taxes (from Odoo)" value={page.purchaseTaxes.join(', ')} />
+            ) : null}
+            {page.has.has('description_purchase') ? <LabeledText label="Description on purchase orders" value={form.purchaseNote} onChange={(v) => set({ purchaseNote: v })} testID="product-purchase-note" editable={!ro} /> : null}
+            {page.has.has('property_account_expense_id') && lists.expense.length > 0 && canEdit ? (
+              <PickField label="Expense account" hint="Choose Not set to use the category's." clearLabel="Not set (use the category's)" options={named(lists.expense)} values={form.expenseAccountId ? [form.expenseAccountId] : []} onChange={(v) => set({ expenseAccountId: v[0] ?? null })} testID="product-expense" />
+            ) : null}
+          </FormCard>
           {page.templateId ? <VendorEditor templateId={page.templateId} rows={page.vendors} editable={canEdit} onChanged={load} /> : null}
         </View>
       ) : null}
       {tab === 'stock' ? (
-        <View style={{ gap: 10 }} testID="product-tab-stock">
-          {page.has.has('is_storable') ? <Toggle label="Track inventory" value={form.storable} onChange={(v) => set({ storable: v })} testID="product-storable" /> : null}
-          {page.has.has('tracking') && form.storable ? <><Meta>Tracking</Meta><ChipRow options={TRACKING} value={form.tracking} onChange={(v) => set({ tracking: v })} fit testID="product-tracking" /></> : null}
-          {page.onHand !== null ? <Meta>{`On hand: ${page.onHand} (read only; counts change by receiving, using or counting)`}</Meta> : null}
-          {reorder ? (
-            <Row>
-              <NumBox label="Reorder min" value={reorder.min} onChange={(v) => setReorder({ ...reorder, min: v })} testID="product-min" />
-              <NumBox label="Reorder max" value={reorder.max} onChange={(v) => setReorder({ ...reorder, max: v })} testID="product-max" />
-            </Row>
-          ) : <Meta>No reordering rule yet. Odoo's Inventory app makes one.</Meta>}
-          {page.has.has('route_ids') && lists.routes.length > 0 && canEdit ? <><Meta>Routes</Meta><MultiChipRow options={lists.routes.map((r) => ({ label: r.name, value: r.id }))} values={form.routeIds} onChange={(v) => set({ routeIds: v })} testID="product-routes" /></> : null}
-          <Meta>Weight (kg) and volume (m³)</Meta>
-          <Row>
-            {page.has.has('weight') ? <NumBox label="Weight (kg)" value={String(form.weight)} onChange={(v) => set({ weight: toNum(v) ?? form.weight })} testID="product-weight" /> : null}
-            {page.has.has('volume') ? <NumBox label="Volume (m³)" value={String(form.volume)} onChange={(v) => set({ volume: toNum(v) ?? form.volume })} testID="product-volume" /> : null}
-          </Row>
+        <View style={{ gap: 14 }} testID="product-tab-stock">
+          <FormCard title="Inventory">
+            {page.has.has('is_storable') ? <ToggleRow label="Track inventory" value={form.storable} onChange={(v) => set({ storable: v })} testID="product-storable" editable={!ro} /> : null}
+            {page.has.has('tracking') && form.storable ? <SegmentField label="Tracking" options={TRACKING} value={form.tracking} onChange={(v) => set({ tracking: v })} testID="product-tracking" editable={!ro} /> : null}
+            {page.onHand !== null ? <InfoRow label="On hand" value={qty(page.onHand)} testID="product-on-hand" /> : null}
+            {page.onHand !== null ? <Line muted>Counts change by receiving, using or counting, not here.</Line> : null}
+          </FormCard>
+          <FormCard title="Reordering">
+            {reorder ? (
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}><LabeledNumber label="Reorder min" value={reorder.min} onChange={(v) => setReorder({ ...reorder, min: v })} testID="product-min" editable={!ro} /></View>
+                <View style={{ flex: 1 }}><LabeledNumber label="Reorder max" value={reorder.max} onChange={(v) => setReorder({ ...reorder, max: v })} testID="product-max" editable={!ro} /></View>
+              </View>
+            ) : <Line muted>No reordering rule yet. Odoo's Inventory app makes one.</Line>}
+            {page.has.has('route_ids') && lists.routes.length > 0 && canEdit ? <PickField label="Routes" multi options={named(lists.routes)} values={form.routeIds} onChange={(v) => set({ routeIds: v })} testID="product-routes" /> : null}
+          </FormCard>
+          {page.has.has('weight') || page.has.has('volume') ? (
+            <FormCard title="Size">
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                {page.has.has('weight') ? <View style={{ flex: 1 }}><LabeledNumber label="Weight" suffix="kg" value={String(form.weight)} onChange={(v) => set({ weight: toNum(v) ?? form.weight })} testID="product-weight" editable={!ro} /></View> : null}
+                {page.has.has('volume') ? <View style={{ flex: 1 }}><LabeledNumber label="Volume" suffix="m³" value={String(form.volume)} onChange={(v) => set({ volume: toNum(v) ?? form.volume })} testID="product-volume" editable={!ro} /></View> : null}
+              </View>
+            </FormCard>
+          ) : null}
         </View>
       ) : null}
       {tab === 'notes' ? (
-        <View style={{ gap: 10 }} testID="product-tab-notes">
-          {page.has.has('description_picking') ? <TextBox label="Note for the person picking it" value={form.pickingNote} onChange={(v) => set({ pickingNote: v })} testID="product-picking-note" /> : null}
-          {canEdit ? <Action label={page.active ? 'Archive this part' : 'Bring this part back'} disabled={busy !== null} onPress={() => run('archive', async () => { await setProductActive(client, productId, !page.active); load(); return page.active ? 'Archived in Odoo. Old quotes and invoices keep it.' : 'Brought back.'; })} testID="product-archive" /> : null}
+        <View style={{ gap: 14 }} testID="product-tab-notes">
+          {page.has.has('description_picking') ? (
+            <FormCard title="For the warehouse">
+              <LabeledText label="Note for the person picking it" value={form.pickingNote} onChange={(v) => set({ pickingNote: v })} testID="product-picking-note" editable={!ro} />
+            </FormCard>
+          ) : null}
+          {canEdit ? (
+            <FormCard title="Archive">
+              <Line muted>{page.active ? 'Archiving hides the part from new quotes. Old quotes and invoices keep it.' : 'This part is archived.'}</Line>
+              <Action label={page.active ? 'Archive this part' : 'Bring this part back'} disabled={busy !== null} onPress={() => run('archive', async () => { await setProductActive(client, productId, !page.active); load(); return page.active ? 'Archived in Odoo. Old quotes and invoices keep it.' : 'Brought back.'; })} testID="product-archive" />
+            </FormCard>
+          ) : null}
         </View>
       ) : null}
       {canEdit ? (
         <Dock>
-          <View style={{ flexDirection: 'row', gap: 8, padding: 8 }} testID="product-bar">
-            <Action label="Discard" disabled={!changed || busy !== null} onPress={discard} testID="product-discard" grow />
-            <Action primary label={busy === 'save' ? 'Saving…' : changed ? 'Save' : 'Nothing changed'} disabled={!changed || busy !== null} onPress={save} testID="product-save" grow />
-          </View>
+          <SaveBar changed={changed} busy={busy !== null} onDiscard={discard} onSave={save} />
         </Dock>
       ) : null}
     </View>
@@ -179,73 +224,58 @@ const TABS: { label: string; value: Tab }[] = [
 const TYPES = [{ label: 'Goods', value: 'consu' }, { label: 'Service', value: 'service' }, { label: 'Combo', value: 'combo' }];
 const TRACKING = [{ label: 'Quantity', value: 'none' }, { label: 'Lots', value: 'lot' }, { label: 'Serials', value: 'serial' }];
 
-function Toggle({ label, value, onChange, testID }: { label: string; value: boolean; onChange: (v: boolean) => void; testID: string }) {
-  return (
-    <Row>
-      <Text style={{ flex: 1 }}>{label}</Text>
-      <Switch value={value} onValueChange={onChange} testID={testID} />
-    </Row>
-  );
-}
-
 const qty = (n: number | null) => (n === null ? '–' : String(Math.round(n * 100) / 100));
+const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
 
 /** Everything Odoo tells us about the part, read only. Anything Odoo can't give is left out. */
 function Overview({ page, form, ov }: { page: ProductPage; form: ProductForm; ov: ProductOverview | null }) {
+  const margin = form.priceCents > 0 ? `${Math.round(((form.priceCents - form.costCents) / form.priceCents) * 100)}%` : '–';
   return (
-    <View style={{ gap: 10 }} testID="product-tab-overview">
-      <Card>
-        <Meta>{`${form.type === 'service' ? 'Service' : form.type === 'combo' ? 'Combo' : 'Goods'}${page.categoryName ? ` · ${page.categoryName}` : ''}${form.code ? ` · ${form.code}` : ''}${form.barcode ? ` · barcode ${form.barcode}` : ''}`}</Meta>
-        <Text>{`Sells for $${(form.priceCents / 100).toFixed(2)}, costs $${(form.costCents / 100).toFixed(2)}${form.priceCents > 0 ? ` (margin ${Math.round(((form.priceCents - form.costCents) / form.priceCents) * 100)}%)` : ''}`}</Text>
-      </Card>
+    <View style={{ gap: 14 }} testID="product-tab-overview">
+      <FormCard title="Price">
+        <InfoRow label="Type" value={`${form.type === 'service' ? 'Service' : form.type === 'combo' ? 'Combo' : 'Goods'}${page.categoryName ? ` · ${page.categoryName}` : ''}`} />
+        <InfoRow label="Sells for" value={usd(form.priceCents)} />
+        <InfoRow label="Costs" value={usd(form.costCents)} />
+        <InfoRow label="Margin" value={margin} />
+        {form.barcode ? <InfoRow label="Barcode" value={form.barcode} /> : null}
+      </FormCard>
       {ov && (ov.onHand !== null || ov.sold !== null) ? (
-        <Card testID="product-ov-numbers">
-          <Meta>Stock and sales</Meta>
-          <Text>{`On hand ${qty(ov.onHand)} · free ${qty(ov.free)} · incoming ${qty(ov.incoming)} · outgoing ${qty(ov.outgoing)} · forecast ${qty(ov.forecast)}`}</Text>
-          <Text>{`Sold ${qty(ov.sold)} · bought ${qty(ov.bought)}`}</Text>
-          {form.storable && page.reorder ? <Text>{`Reorder at ${page.reorder.min}, up to ${page.reorder.max}`}</Text> : null}
-        </Card>
+        <FormCard title="Stock and sales" testID="product-ov-numbers">
+          <InfoRow label="On hand" value={qty(ov.onHand)} />
+          <InfoRow label="Free" value={qty(ov.free)} />
+          <InfoRow label="Incoming" value={qty(ov.incoming)} />
+          <InfoRow label="Outgoing" value={qty(ov.outgoing)} />
+          <InfoRow label="Forecast" value={qty(ov.forecast)} />
+          <InfoRow label="Sold" value={qty(ov.sold)} />
+          <InfoRow label="Bought" value={qty(ov.bought)} />
+          {form.storable && page.reorder ? <InfoRow label="Reorder" value={`at ${page.reorder.min}, up to ${page.reorder.max}`} /> : null}
+        </FormCard>
       ) : null}
       {ov && ov.locations.length > 0 ? (
-        <Card>
-          <Meta>Where it sits</Meta>
-          {ov.locations.map((l) => <Text key={l.name}>{`${l.name}: ${qty(l.qty)}`}</Text>)}
-        </Card>
+        <FormCard title="Where it sits">
+          {ov.locations.map((l) => <InfoRow key={l.name} label={l.name} value={qty(l.qty)} />)}
+        </FormCard>
       ) : null}
       {page.vendors.length > 0 ? (
-        <Card>
-          <Meta>Vendors</Meta>
-          {page.vendors.map((v) => <Text key={v.id}>{`${v.vendor}: $${(v.priceCents / 100).toFixed(2)}`}</Text>)}
-        </Card>
+        <FormCard title="Vendors">
+          {page.vendors.map((v) => <InfoRow key={v.id} label={v.vendor} value={usd(v.priceCents)} />)}
+        </FormCard>
       ) : null}
       {ov && ov.moves.length > 0 ? (
-        <Card testID="product-ov-moves">
-          <Meta>Recent stock moves</Meta>
-          {ov.moves.map((m, i) => <Text key={i}>{`${m.date} · ${qty(m.qty)} · ${m.from} → ${m.to}`}</Text>)}
-        </Card>
+        <FormCard title="Recent stock moves" testID="product-ov-moves">
+          {ov.moves.map((m, i) => <Line key={i}>{`${m.date} · ${qty(m.qty)} · ${m.from} → ${m.to}`}</Line>)}
+        </FormCard>
       ) : null}
       {ov && ov.templates.length > 0 ? (
-        <Card>
-          <Meta>Used on quote templates</Meta>
-          <Text>{ov.templates.join(', ')}</Text>
-        </Card>
+        <FormCard title="Used on quote templates">
+          <Line>{ov.templates.join(', ')}</Line>
+        </FormCard>
       ) : null}
     </View>
   );
 }
 
-/** The chosen taxes in one line, with a Change button that opens the short list; many taxes never push the page down. */
-function TaxPicker({ title, choices, values, onChange, testID }: { title: string; choices: TaxChoice[]; values: number[]; onChange: (v: number[]) => void; testID: string }) {
-  const [open, setOpen] = useState(false);
-  const chosen = choices.filter((t) => values.includes(t.id)).map((t) => t.name);
-  return (
-    <View style={{ gap: 6 }}>
-      <Meta>{title}</Meta>
-      <Row>
-        <Text style={{ flex: 1 }} testID={`${testID}-chosen`}>{chosen.length ? chosen.join(', ') : 'None'}</Text>
-        <Action label={open ? 'Done' : 'Change'} onPress={() => setOpen((o) => !o)} testID={`${testID}-change`} />
-      </Row>
-      {open ? <MultiChipRow options={choices.map((t) => ({ label: t.name, value: t.id }))} values={values} onChange={onChange} testID={testID} /> : null}
-    </View>
-  );
+/** The chosen taxes in one readable line, with a Change button that opens the short list. */
+function TaxPicker({ label, hint, choices, values, onChange, testID }: { label: string; hint?: string; choices: TaxChoice[]; values: number[]; onChange: (v: number[]) => void; testID: string }) {
+  return <PickField label={label} hint={hint} multi noneLabel="No tax" options={choices.map((t) => ({ id: t.id, name: t.name }))} values={values} onChange={onChange} testID={testID} />;
 }
