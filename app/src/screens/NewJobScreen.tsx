@@ -47,7 +47,7 @@ export function NewJobScreen() {
   const kinds = templates.length ? templates.map((t) => t.name) : [...defaultJobTypes(garage)];
   const [chosen, setWhat] = useState<string | null>(null);
   const what = chosen && kinds.includes(chosen) ? chosen : kinds[0];
-  // Home opens this form on "Now, I'm here"; the Jobs tab and a customer's Book a visit open it on "Book a time".
+  // Home opens this form on "Now, I'm here"; the Jobs tab opens it on "Book a time".
   const { when: whenParam, warranty: warrantyParam } = useLocalSearchParams<{ when?: string; warranty?: string }>();
   const [when, setWhen] = useState<When>(whenParam === 'later' ? 'later' : 'now');
   const suggestions = picked ? [] : suggestCustomers(customers, name);

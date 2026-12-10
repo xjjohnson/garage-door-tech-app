@@ -89,15 +89,16 @@ describe('schedule screen', () => {
     for (let k = 0; k < n; k++) await act(async () => undefined);
   }
 
-  it('books a visit for a saved customer from their page, then texts on the day', async () => {
+  it('books a visit for a saved customer from New job on their page, then texts on the day', async () => {
     await AsyncStorage.clear();
     await AsyncStorage.setItem(CUSTOMERS_STORAGE_KEY, JSON.stringify([{ id: 'c1', name: 'Pat Smith', phone: '555-123-4567', email: '', address: '1 Oak St', notes: '', createdAt: 1, updatedAt: 1 }]));
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const app = await renderApp('/customer/c1');
     await settle();
-    await fireEvent.press(screen.getByTestId('customer-book'));
+    await fireEvent.press(screen.getByTestId('customer-new-job'));
     await settle();
     expect(app.getPathname()).toBe('/new-job');
+    await fireEvent.press(screen.getByText('Book a time'));
     expect(screen.getByTestId('new-job-address').props.value).toBe('1 Oak St');
     await fireEvent.press(screen.getByTestId('new-job-start'));
     await settle();

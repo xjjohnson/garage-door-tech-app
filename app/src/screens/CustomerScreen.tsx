@@ -102,7 +102,6 @@ export function CustomerScreen({ customer }: { customer: Customer }) {
       <Action primary label={`New job for ${customerName(customer)}`} onPress={() => router.push({ pathname: '/new-job', params: { customer: customer.id } })} testID="customer-new-job" />
       <View style={styles.quickRow}>
         <Action grow label="Warranty visit" onPress={() => router.push({ pathname: '/new-job', params: { customer: customer.id, warranty: '1' } })} testID="customer-warranty" />
-        <Action grow label="Book a visit" onPress={() => router.push({ pathname: '/new-job', params: { customer: customer.id, when: 'later' } })} testID="customer-book" />
         <Action grow label="Edit" onPress={() => setEditing(true)} testID="customer-edit" />
         {mail ? <Action grow label="Email" onPress={() => Linking.openURL(mail).catch(() => undefined)} testID="customer-email" /> : null}
       </View>
