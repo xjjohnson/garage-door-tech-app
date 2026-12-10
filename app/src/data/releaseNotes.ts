@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    release: '0.8.19',
+    title: 'Customer page: one New job button',
+    changes: ['The customer page no longer has a separate "Book a visit" button; it opened the same form as the green New job bar. Pick "Book a time" on the form to book ahead.', 'Warranty visit, Edit and Email share the row under the bar.'],
+    test: ['Open a customer: the green New job bar is on top, with Warranty visit and Edit below.', 'Tap New job, pick Book a time: it saves and books as before.'],
+  },
+  {
     release: '0.8.12',
     title: 'Dispatch map: starts at your business, shows jobs that need you',
     changes: ['With nothing booked, the map opens on the business address from Odoo instead of the whole country.', 'New "Show needs you" button: jobs with no tech (? pins) and late jobs (! pins) show in red when they have an address.', 'A plain line under the map says when nothing is booked.'],
