@@ -11,7 +11,7 @@ import { EMPTY_TICKET, Ticket } from './ticket';
 interface JobsApi {
   jobs: Job[];
   loaded: boolean;
-  add: (inputs: JobInputs, details: JobDetails, summary: { title: string; detail?: string }, extra?: { what?: string; customerId?: string; earlierJob?: { id: number; name: string } }) => Job;
+  add: (inputs: JobInputs, details: JobDetails, summary: { title: string; detail?: string }, extra?: { what?: string; customerId?: string; earlierJob?: { id: number; name: string }; units?: { id: number; name: string }[] }) => Job;
   /** Overwrites a saved job's inputs and answer with what's on the calculator now. */
   updateInputs: (id: string, inputs: JobInputs, summary: { title: string; detail?: string }) => void;
   updateDetails: (id: string, details: JobDetails) => void;
@@ -97,7 +97,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   const add = useCallback<JobsApi['add']>(
     (inputs, details, summary, extra) => {
       const made = createJob(inputs, details, summary, Date.now());
-      const job: Job = { ...made, ...(extra?.what ? { what: extra.what } : {}), ...(extra?.customerId ? { customerId: extra.customerId } : {}), ...(extra?.earlierJob ? { earlierJob: extra.earlierJob } : {}) };
+      const job: Job = { ...made, ...(extra?.what ? { what: extra.what } : {}), ...(extra?.customerId ? { customerId: extra.customerId } : {}), ...(extra?.earlierJob ? { earlierJob: extra.earlierJob } : {}), ...(extra?.units?.length ? { units: extra.units } : {}) };
       change((prev) => [job, ...prev]);
       return job;
     },

@@ -1,4 +1,4 @@
-import { addCallbackToInvoice, closeAsStage, coverText, fetchEarlierJobs, linkOrderToJob, linksOn, stageToClose } from '../lib/jobLinks';
+import { addCallbackToInvoice, closeAsStage, coverText, fetchEarlierJobs, fetchUnits, jobPartsCost, linkOrderToJob, linksOn, linkUnitsToJob, stageToClose, warrantyCostNote } from '../lib/jobLinks';
 import { jobChanged, pushJobChanges } from '../lib/odooJobs';
 import { linkRelatedJobs } from '../lib/odooSales';
 
@@ -112,5 +112,43 @@ describe('warranty cover at booking', () => {
     expect(coverText({ laborUntil: now + 86_400_000 * 30 }, now)).toMatchObject({ expired: false });
     expect(coverText({ laborUntil: now - 86_400_000 }, now)).toMatchObject({ expired: true });
     expect(coverText(undefined, now)).toBeUndefined();
+  });
+});
+
+describe('warranty visit unit and cost', () => {
+  it('lists the customer\'s equipment and puts the picked units on the job', async () => {
+    const c = fake(() => [{ id: 4, name: 'Opener' }], ['equipment_ids']);
+    expect(await fetchUnits(c, 5)).toEqual([{ id: 4, name: 'Opener' }]);
+    expect(await linkUnitsToJob(c, ref, [{ id: 4, name: 'Opener' }])).toBe(true);
+    expect(c.calls[c.calls.length - 1].args).toEqual([[21], { equipment_ids: [[4, 4]] }]);
+    expect(await linkUnitsToJob(fake(() => true, ['date_end']), ref, [{ id: 4, name: 'Opener' }])).toBe(false);
+  });
+
+  it('adds up the parts taken for a job at cost', async () => {
+    const c = fake((m, method) => (method === 'fields_get' ? { fsm_order_id: {}, quantity: {} } : m === 'stock.move' ? [{ product_id: [7, 'Spring'], quantity: 2 }, { product_id: [8, 'Roller'], quantity: 1 }] : [{ id: 7, standard_price: 12.5 }, { id: 8, standard_price: 3 }]));
+    expect(await jobPartsCost(c, 21)).toBe(2800);
+    expect(await jobPartsCost(fake(() => ({})), 21)).toBeUndefined();
+    expect(warrantyCostNote('FO017', 'FO015', 2800).onEarlier).toContain('$28.00');
+  });
+
+  it('writes the unit once and closes a callback with its cost on both jobs', async () => {
+    const c = fake((m, method, args, kw) => {
+      if (method === 'fields_get') return m === 'stock.move' ? { fsm_order_id: {}, quantity: {} } : {};
+      if (m === 'sale.order') return [{ id: 15, invoice_ids: [] }];
+      if (m === 'fsm.stage') return [6];
+      if (m === 'fsm.order' && method === 'search') return [21];
+      if (m === 'fsm.order' && method === 'read') return [{ id: 21, stage_id: [1, 'New'], invoice_ids: [3] }];
+      if (m === 'stock.move') return [{ product_id: [7, 'Spring'], quantity: 1 }];
+      if (m === 'product.product') return [{ id: 7, standard_price: 10 }];
+      return true;
+    }, ['sale_id', 'date_end', 'equipment_ids', 'stage_id']);
+    const job = { id: 'j', savedAt: NEW, notes: '', what: '', status: 'open' as const, odooJob: ref, odooSent: { notes: '', steps: {}, done: false }, earlierJob: { id: 14, name: 'FO014' }, units: [{ id: 4, name: 'Opener' }] };
+    const sent = await pushJobChanges(c, job);
+    expect(sent.units).toBe('4');
+    expect(jobChanged({ ...job, odooSent: sent })).toBe(false);
+    await pushJobChanges(c, { ...job, status: 'done', odooSent: sent });
+    const notes = c.calls.filter((x) => x.method === 'message_post').map((x) => String((x.kw as Row).body));
+    expect(notes.some((n) => n.startsWith('Warranty cost: $10.00'))).toBe(true);
+    expect(notes.some((n) => n.startsWith('Warranty visit FO015 cost $10.00'))).toBe(true);
   });
 });

@@ -152,3 +152,52 @@ export function coverText(cover: Cover | undefined, now: number): { text: string
   const last = Math.max(cover.laborUntil ?? 0, cover.partsUntil ?? 0);
   return { text: `Warranty ended ${d(last)}. This visit may need billing.`, expired: true };
 }
+
+/** Equipment at the customer's houses, so a callback can say which unit it is about. */
+export interface Unit {
+  id: number;
+  name: string;
+}
+
+export async function fetchUnits(c: Client, partnerId: number, limit = 12): Promise<Unit[]> {
+  try {
+    const rows = (await c.call('fsm.equipment', 'search_read', [['|', ['location_id.owner_id', 'child_of', partnerId], ['location_id.partner_id', 'child_of', partnerId]]], { fields: ['name'], order: 'id desc', limit })) as Record<string, unknown>[];
+    return rows.map((r) => ({ id: r.id as number, name: typeof r.name === 'string' && r.name ? r.name : `#${r.id}` }));
+  } catch {
+    return [];
+  }
+}
+
+/** Puts the units on the job (Odoo's Equipments list). Best effort: false when this Odoo can't. */
+export async function linkUnitsToJob(c: Client, ref: OdooJobRef, units: Unit[]): Promise<boolean> {
+  if (ref.model !== 'fsm.order' || !units.length || !has(c, 'equipment_ids')) return false;
+  try {
+    await c.call('fsm.order', 'write', [[ref.id], { equipment_ids: units.map((u) => [4, u.id]) }]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What the parts taken for a job cost the business, in cents: quantity times each product's cost. Undefined when Odoo has no stock moves on jobs. */
+export async function jobPartsCost(c: Client, fsmId: number): Promise<number | undefined> {
+  try {
+    const f = (await c.call('stock.move', 'fields_get', [], { attributes: ['type'] })) as Record<string, unknown>;
+    if (!('fsm_order_id' in f)) return undefined;
+    const qty = 'quantity' in f ? 'quantity' : 'product_uom_qty';
+    const moves = (await c.call('stock.move', 'search_read', [[['fsm_order_id', '=', fsmId], ['state', '!=', 'cancel']]], { fields: ['product_id', qty] })) as Record<string, unknown>[];
+    const ids = [...new Set(moves.map((m) => (Array.isArray(m.product_id) ? (m.product_id[0] as number) : 0)).filter(Boolean))];
+    if (!ids.length) return 0;
+    const prods = (await c.call('product.product', 'read', [ids], { fields: ['standard_price'] })) as Record<string, unknown>[];
+    const cost = new Map(prods.map((p) => [p.id as number, typeof p.standard_price === 'number' ? p.standard_price : 0]));
+    return Math.round(moves.reduce((sum, m) => sum + (Array.isArray(m.product_id) ? (cost.get(m.product_id[0] as number) ?? 0) : 0) * (typeof m[qty] === 'number' ? (m[qty] as number) : 0), 0) * 100);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A Warranty visit's cost goes in both jobs' notes, so what warranty costs can be read later. */
+export function warrantyCostNote(callback: string, earlier: string, cents: number): { onCallback: string; onEarlier: string } {
+  const money = `$${(cents / 100).toFixed(2)}`;
+  return { onCallback: `Warranty cost: ${money} in parts at cost, for ${earlier} (from the app)`, onEarlier: `Warranty visit ${callback} cost ${money} in parts at cost (from the app)` };
+}

@@ -12,7 +12,7 @@ import type { OdooPartner } from './customerSync';
 import type { CustomerFields } from './customers';
 import { phoneKey } from './customers';
 import type { Job, JobSteps, OdooSent } from './jobs';
-import { addCallbackToInvoice, closeAsStage, linkOrderToJob, linksOn, orderIdOf, stageToClose } from './jobLinks';
+import { addCallbackToInvoice, closeAsStage, jobPartsCost, linkOrderToJob, linkUnitsToJob, warrantyCostNote, linksOn, orderIdOf, stageToClose } from './jobLinks';
 import { closeRefusal, closeRules } from './odooCloseRules';
 import { routeNames } from './odooRoutes';
 import type { OdooClient, OdooTask } from './odoo';
@@ -260,13 +260,15 @@ export async function writeVisit(c: Client, ref: OdooJobRef, visit: Pick<Appoint
   if (Object.keys(vals).length) await c.call(ref.model, 'write', [[ref.id], vals]);
 }
 
+const unitsKey = (u: { id: number }[]) => u.map((x) => x.id).sort((a, b) => a - b).join(',');
+
 /** What a job made in Odoo has been told so far, for one made just now. */
 export const sentAtCreate = (notes: string): OdooSent => ({ notes, steps: {}, done: false });
 
 const STEP_NOTE: Record<keyof JobSteps, string> = { onMyWayAt: 'On my way', arrivedAt: 'Arrived', workDoneAt: 'Work done' };
 
 /** True when the phone has changes to the job that its Odoo order hasn't been told. */
-export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'ticket' | 'odooOrder' | 'earlierJob' | 'savedAt'>>): boolean {
+export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'ticket' | 'odooOrder' | 'earlierJob' | 'units' | 'savedAt'>>): boolean {
   if (!job.odooJob) return false;
   const sent = job.odooSent;
   if (!sent) return true;
@@ -274,6 +276,7 @@ export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJo
   const orderId = job.savedAt !== undefined && linksOn({ savedAt: job.savedAt }) && job.odooJob.model === 'fsm.order' ? orderIdOf(job) : undefined;
   if (orderId !== undefined && orderId !== sent.order) return true;
   if (job.earlierJob && job.savedAt !== undefined && linksOn({ savedAt: job.savedAt }) && job.earlierJob.id !== sent.earlier) return true;
+  if (job.units?.length && job.savedAt !== undefined && linksOn({ savedAt: job.savedAt }) && unitsKey(job.units) !== sent.units) return true;
   return sent.notes !== job.notes || sent.done !== (job.status === 'done') || (Object.keys(STEP_NOTE) as (keyof JobSteps)[]).some((k) => steps[k] !== sent.steps[k]);
 }
 
@@ -288,7 +291,7 @@ export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJo
  */
 export async function pushJobChanges(
   c: Client & { markDone?: (id: number) => Promise<void> },
-  job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'summaryTitle' | 'summaryDetail' | 'ticket' | 'odooOrder' | 'earlierJob' | 'savedAt'>>,
+  job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'summaryTitle' | 'summaryDetail' | 'ticket' | 'odooOrder' | 'earlierJob' | 'units' | 'savedAt'>>,
   /** Called with what Odoo knows after each part goes through, so a later failure doesn't send the earlier parts again. */
   progress?: (sent: OdooSent) => void,
 ): Promise<OdooSent> {
@@ -298,13 +301,20 @@ export async function pushJobChanges(
   if (!job.odooSent) return baseline(job);
   const sent = job.odooSent;
   const steps = job.steps ?? {};
-  const next: OdooSent = { notes: sent.notes, steps: { ...sent.steps }, done: sent.done, ...(sent.order !== undefined ? { order: sent.order } : {}), ...(sent.earlier !== undefined ? { earlier: sent.earlier } : {}) };
+  const next: OdooSent = { notes: sent.notes, steps: { ...sent.steps }, done: sent.done, ...(sent.order !== undefined ? { order: sent.order } : {}), ...(sent.earlier !== undefined ? { earlier: sent.earlier } : {}), ...(sent.units !== undefined ? { units: sent.units } : {}) };
   const linking = job.savedAt !== undefined && linksOn({ savedAt: job.savedAt });
   // The quotation goes on the job, so Odoo lists the job on it and the invoice can list the job.
   const orderId = linking && ref.model === 'fsm.order' ? orderIdOf(job) : undefined;
   if (orderId !== undefined && orderId !== sent.order) {
     if (await linkOrderToJob(c, ref, orderId)) {
       next.order = orderId;
+      progress?.({ ...next, steps: { ...next.steps } });
+    }
+  }
+  // The equipment a callback is about goes on the job's Equipments list.
+  if (linking && job.units?.length && unitsKey(job.units) !== sent.units) {
+    if (await linkUnitsToJob(c, ref, job.units)) {
+      next.units = unitsKey(job.units);
       progress?.({ ...next, steps: { ...next.steps } });
     }
   }
@@ -359,7 +369,15 @@ export async function pushJobChanges(
           if (stage === 'Completed') await c.markDone(ref.id);
           else {
             await closeAsStage(c, ref, stage, Date.now());
-            if (stage === 'Warranty' && job.earlierJob) await addCallbackToInvoice(c, ref.id, job.earlierJob);
+            if (stage === 'Warranty' && job.earlierJob) {
+              await addCallbackToInvoice(c, ref.id, job.earlierJob);
+              const cost = await jobPartsCost(c, ref.id);
+              if (cost !== undefined) {
+                const text = warrantyCostNote(ref.name, job.earlierJob.name, cost);
+                await note(c, ref, text.onCallback);
+                await note(c, { model: 'fsm.order', id: job.earlierJob.id, name: job.earlierJob.name }, text.onEarlier);
+              }
+            }
           }
         } catch (e) {
           // Odoo said no (a required field is empty, or the order can't be completed). Keep what did go through, show why.

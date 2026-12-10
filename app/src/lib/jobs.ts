@@ -67,6 +67,8 @@ interface JobBase extends JobDetails {
   odooSent?: OdooSent;
   /** A warranty callback: the earlier Field Service job this visit is about (src/lib/jobLinks.ts). */
   earlierJob?: { id: number; name: string };
+  /** The equipment a warranty callback is about (Odoo's Equipments list on the job). */
+  units?: { id: number; name: string }[];
 }
 
 /** The notes, steps and done state last written to the job's Odoo order. */
@@ -80,12 +82,14 @@ export interface OdooSent {
   order?: number;
   /** The earlier job (id) the callback notes were already written for. */
   earlier?: number;
+  /** Equipment ids already written on the job in Odoo, joined with commas. */
+  units?: string;
 }
 
 export function parseOdooSent(v: unknown): OdooSent | undefined {
   const r = v as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || typeof r.notes !== 'string') return undefined;
-  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}), ...(typeof r.order === 'number' ? { order: r.order } : {}), ...(typeof r.earlier === 'number' ? { earlier: r.earlier } : {}) };
+  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}), ...(typeof r.order === 'number' ? { order: r.order } : {}), ...(typeof r.earlier === 'number' ? { earlier: r.earlier } : {}), ...(typeof r.units === 'string' ? { units: r.units } : {}) };
 }
 
 /** When the tech tapped On my way, Arrived and Work done, ms. */
@@ -246,11 +250,16 @@ export function parseJobs(raw: string | null): Job[] {
       ...(parseTicket(j.ticket) ? { ticket: parseTicket(j.ticket) } : {}),
       ...(parseEstimates(j.estimates).length ? { estimates: parseEstimates(j.estimates) } : {}),
       ...(parseOdooSent(j.odooSent) ? { odooSent: parseOdooSent(j.odooSent) } : {}),
+      ...(parseUnits(j.units).length ? { units: parseUnits(j.units) } : {}),
       ...(parseEarlier(j.earlierJob) ? { earlierJob: parseEarlier(j.earlierJob) } : {}),
     };
     out.push({ ...base, mode, form: restoreForm<object>(MODE_DEFAULTS[mode], j.form) } as Job);
   }
   return out;
+}
+
+function parseUnits(v: unknown): { id: number; name: string }[] {
+  return Array.isArray(v) ? v.flatMap((x) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'number' && typeof (x as { name?: unknown }).name === 'string' ? [{ id: (x as { id: number }).id, name: (x as { name: string }).name }] : [])) : [];
 }
 
 function parseEarlier(v: unknown): { id: number; name: string } | undefined {
