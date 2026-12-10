@@ -100,6 +100,7 @@ describe('invoice to Field Service order link', () => {
     const f = fake((c) => (c.model === 'fsm.order' && c.method === 'fields_get' ? { invoice_lines: {} } : c.model === 'account.move.line' ? [11, 12] : c.method === 'create' ? 3 : c.method === 'search_read' ? [] : [{}]));
     await sendInvoice(f.client, 5, line, {}, '', undefined, undefined, undefined, 99).catch(() => undefined);
     expect(f.calls.find((c) => c.model === 'fsm.order' && c.method === 'write')!.args).toEqual([[99], { invoice_lines: [[4, 11], [4, 12]] }]);
+    expect(f.calls.find((c) => c.model === 'account.move' && c.method === 'write' && JSON.stringify(c.args).includes('fsm_order_ids'))!.args[1]).toMatchObject({ fsm_order_ids: [[4, 99]] });
   });
   it('skips quietly when Field Service Accounting is missing', async () => {
     const f = fake((c) => (c.model === 'fsm.order' && c.method === 'fields_get' ? {} : c.method === 'create' ? 3 : c.method === 'search_read' ? [] : [{}]));
