@@ -19,7 +19,7 @@ import { useMaintenancePlans } from '../lib/useMaintenancePlans';
 import { toTicketPlan } from '../components/PlanRow';
 import { setPlan } from '../lib/ticket';
 import { useOdoo } from '../lib/useOdoo';
-import { coverText, fetchCover, Cover, fetchEarlierJobs, EarlierJob } from '../lib/jobLinks';
+import { coverText, fetchCover, fetchUnits, Unit, Cover, fetchEarlierJobs, EarlierJob } from '../lib/jobLinks';
 import { fetchOpenOrders, OpenOrder, ticketFromOrder } from '../lib/odooOpenOrders';
 import { formatMoney } from '../lib/prices';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
@@ -48,7 +48,7 @@ export function NewJobScreen() {
   const [chosen, setWhat] = useState<string | null>(null);
   const what = chosen && kinds.includes(chosen) ? chosen : kinds[0];
   // Home opens this form on "Now, I'm here"; the Jobs tab and a customer's Book a visit open it on "Book a time".
-  const { when: whenParam } = useLocalSearchParams<{ when?: string }>();
+  const { when: whenParam, warranty: warrantyParam } = useLocalSearchParams<{ when?: string; warranty?: string }>();
   const [when, setWhen] = useState<When>(whenParam === 'later' ? 'later' : 'now');
   const suggestions = picked ? [] : suggestCustomers(customers, name);
   // After a pick (a customer or a suggested address) the address list stays closed until it's edited.
@@ -61,6 +61,8 @@ export function NewJobScreen() {
   const [earlier, setEarlier] = useState<(EarlierJob & { stage: string; when?: number })[]>([]);
   const [earlierPick, setEarlierPick] = useState<EarlierJob | null>(null);
   const [earlierOpen, setEarlierOpen] = useState(false);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [unitPick, setUnitPick] = useState<Unit[]>([]);
   const [cover, setCover] = useState<Cover | undefined>(undefined);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -72,11 +74,14 @@ export function NewJobScreen() {
     setEarlierPick(null);
     setEarlierOpen(false);
     setCover(undefined);
+    setUnits([]);
+    setUnitPick([]);
     if (!client || !partnerId) return;
     let live = true;
+    fetchUnits(client, partnerId).then((r) => live && setUnits(r)).catch(() => undefined);
     fetchCover(client, partnerId).then((r) => live && setCover(r)).catch(() => undefined);
-    fetchEarlierJobs(client, partnerId)
-      .then((r) => live && setEarlier(r))
+    fetchEarlierJobs(client, partnerId, warrantyParam ? 20 : 5)
+      .then((r) => live && (setEarlier(r), warrantyParam && setEarlierOpen(true)))
       .catch((e) => log.warn('job', `couldn't list earlier jobs: ${e instanceof Error ? e.message : String(e)}`));
     fetchOpenOrders(client, partnerId)
       .then((r) => live && setOrders(r))
@@ -129,7 +134,7 @@ export function NewJobScreen() {
       }
       setLinking(false);
     }
-    const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: name, address, phone, notes: '' }, { title: '' }, { what, customerId: picked?.id, ...(earlierPick ? { earlierJob: { id: earlierPick.id, name: earlierPick.name } } : {}) });
+    const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: name, address, phone, notes: '' }, { title: '' }, { what, customerId: picked?.id, ...(earlierPick ? { earlierJob: { id: earlierPick.id, name: earlierPick.name }, ...(unitPick.length ? { units: unitPick } : {}) } : {}) });
     if (linked) {
       const t = linked;
       setOdooOrder(job.id, t.order!);
@@ -246,6 +251,19 @@ export function NewJobScreen() {
                 </>
               ) : null}
               {earlierPick && coverText(cover, Date.now())?.expired ? <Text style={styles.meta} testID="new-job-cover-expired">{coverText(cover, Date.now())!.text}</Text> : null}
+              {earlierPick && units.length ? (
+                <>
+                  <Text style={styles.meta}>Which unit is it about? (optional)</Text>
+                  {units.map((u) => {
+                    const on = unitPick.some((x) => x.id === u.id);
+                    return (
+                      <Pressable key={u.id} onPress={() => setUnitPick((p) => (on ? p.filter((x) => x.id !== u.id) : [...p, u]))} accessibilityRole="checkbox" accessibilityState={{ checked: on }} testID={`new-job-unit-${u.id}`} style={({ pressed }) => [styles.suggestion, on && styles.picked, pressed && styles.pressed]}>
+                        <Text style={styles.suggestName}>{u.name}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </>
+              ) : null}
               {earlierPick ? <Text style={styles.meta}>Closing this job files it as a Warranty visit, listed on {earlierPick.name}'s invoice.</Text> : null}
             </>
           ) : null}
