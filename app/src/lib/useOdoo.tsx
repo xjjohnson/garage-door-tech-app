@@ -6,7 +6,7 @@ import { loadAddon } from './addonStatus';
 import { unregisterPush } from './push';
 import { loadIndustry } from './industry';
 import { resetPaymentAccess } from './odooPayments';
-import { claimIfUnowned, dataMatches, resumeSwitch, SECRET_KEY } from './dbSwitch';
+import { claimIfUnowned, dataMatches, dbId, resumeSwitch, SECRET_KEY, secretFor } from './dbSwitch';
 import { deviceSnapshots } from './dbSnapshots';
 import { resumeKey } from './keyHealth';
 import { requestSyncNow } from './syncNow';
@@ -75,6 +75,8 @@ export function OdooProvider({ children, fetchFn, secrets: givenSecrets }: { chi
         claimIfUnowned(AsyncStorage, keep);
         AsyncStorage.setItem(ODOO_STORAGE_KEY, JSON.stringify(keep)).catch(() => undefined);
         await secrets.set(SECRET_KEY, secret);
+        // Keep this account's own copy fresh too, so the Accounts screen never offers an old key.
+        await secrets.set(secretFor(dbId(keep)), secret);
         return true;
       } catch (e) {
         if (n !== attempt.current) return false;
