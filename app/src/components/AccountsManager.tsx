@@ -6,6 +6,7 @@ import { Action } from './Buttons';
 import { deviceSnapshots } from '../lib/dbSnapshots';
 import { dbId, dbLabel, hasSavedSecret, isNotLive, KNOWN_KEY, KnownDb, knownDatabases, LIVE_KEY, liveId, secretFor, setLive, switchDatabase, switchWarning } from '../lib/dbSwitch';
 import { Fetch, OdooClient, OdooError, cleanUrl, guessDb } from '../lib/odoo';
+import { WRONG_KEY } from '../lib/keyHealth';
 import { deviceSecrets } from '../lib/secrets';
 import type { SecretStore } from '../lib/secrets';
 import type { SnapshotStore } from '../lib/dbSwitch';
@@ -114,7 +115,7 @@ export function AccountsManager({ pendingText, restart, fetchFn, secrets: givenS
   };
 
   /** Run the sign-in check for a target. Nothing on the phone changes until the person confirms. */
-  const check = async (target: { url: string; db: string; login: string }, key: string) => {
+  const check = async (target: { url: string; db: string; login: string }, key: string, fromSaved = false) => {
     setBusy(true);
     setError(null);
     try {
@@ -122,7 +123,12 @@ export function AccountsManager({ pendingText, restart, fetchFn, secrets: givenS
       setReady({ ...target, secret: key });
     } catch (e) {
       setReady(null);
-      setError(e instanceof OdooError ? e.message : "Couldn't sign in to that account. Nothing was changed.");
+      if (fromSaved && e instanceof OdooError && e.kind === 'login' && e.message === WRONG_KEY) {
+        // The key kept on this phone no longer works: forget it and say so, instead of calling it saved.
+        await secrets.remove(secretFor(dbId(target))).catch(() => undefined);
+        setUsesSaved(false);
+        setError('The key saved on this phone no longer works. Type a new API key.');
+      } else setError(e instanceof OdooError ? e.message : "Couldn't sign in to that account. Nothing was changed.");
     } finally {
       setBusy(false);
     }
@@ -143,7 +149,7 @@ export function AccountsManager({ pendingText, restart, fetchFn, secrets: givenS
     setUsesSaved(has);
     if (has) {
       const key = (await secrets.get(secretFor(dbId(k)))) ?? '';
-      if (key) await check({ url: k.url, db: k.db, login: k.login }, key);
+      if (key) await check({ url: k.url, db: k.db, login: k.login }, key, true);
     }
   };
 
@@ -167,7 +173,7 @@ export function AccountsManager({ pendingText, restart, fetchFn, secrets: givenS
       } else setError("That didn't work. Check your key and try again. Nothing was changed.");
       return;
     }
-    await check(target, key);
+    await check(target, key, !secret && usesSaved);
   };
 
   const doSwitch = async () => {
