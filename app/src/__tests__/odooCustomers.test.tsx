@@ -98,11 +98,17 @@ function fakeOdoo(withApps = false) {
         return reply([{ id: 60, name: 'INV/2026/00060', partner_id: [7, 'Pat Smith'], invoice_date: '2026-11-11', invoice_date_due: '2026-11-11', amount_total: 300, amount_residual: 300, state: 'posted', payment_state: 'not_paid', move_type: 'out_invoice', ref: false }]);
     }
     if (model === 'res.partner' && method === 'search_read') {
-      const [first] = args[0] as [string, string, unknown][];
+      const [first, , second] = args[0] as [string, string, unknown][];
+      if (first?.[0] === 'parent_id' && first[2] === false) {
+        const term = String((second as unknown as [string, string, string][] | undefined)?.[2] ?? '').toLowerCase();
+        return reply(partners.filter((p) => !p.parent_id && p.id !== 90 && String(p.name).toLowerCase().includes(term)));
+      }
+      if (first?.[0] === 'parent_id' && first[1] === 'in') return reply(partners.filter((p) => (first[2] as unknown as number[]).includes(p.parent_id as number)));
       if (first?.[0] === 'parent_id') return reply(partners.filter((p) => p.parent_id === first[2]));
       if (first?.[0] === 'street') return reply(partners.filter((p) => String(p.street ?? '').includes(',') && (!p.city || !p.zip)));
       return reply(partners.filter((p) => (p.customer_rank as number) > 0));
     }
+    if (model === 'res.partner' && method === 'read') return reply(partners.filter((p) => (args[0] as number[]).includes(p.id as number)));
     if (model === 'res.partner' && method === 'create') {
       const id = 100 + partners.length;
       partners.push({ id, write_date: '2026-11-11 20:00:00', street2: false, city: false, zip: false, ...(args[0] as object) });
@@ -254,10 +260,40 @@ describe('a customer\'s addresses in Odoo', () => {
     expect(screen.queryByTestId('service-address')).toBeNull();
     await fireEvent.press(screen.getByTestId('new-job-different'));
     await settle();
+    await fireEvent.press(screen.getByTestId('service-address-own'));
+    await settle();
     expect(screen.getByTestId('service-address-21')).toHaveTextContent(/Caliber Collision.*218 N Main St, Lockhart 78644/);
     await fireEvent.press(screen.getByTestId('service-address-21'));
     await settle();
     expect(screen.getByTestId('new-job-address').props.value).toBe('218 N Main St, Lockhart 78644');
+  });
+  it('on New job, "Different service address" finds another customer and picks one of their addresses', async () => {
+    const o = fakeOdoo();
+    o.partners.push({ id: 30, name: 'Caliber Collision', street: '1 Shop Rd', city: 'Austin', zip: '78701', child_ids: [31] }, { id: 31, parent_id: 30, type: 'other', name: false, street: '218 N Main St', city: 'Lockhart', zip: '78644' });
+    jest.spyOn(globalThis, 'fetch').mockImplementation(((url: string, init: Parameters<Fetch>[1]) => o.fetchFn(url, init)) as unknown as typeof fetch);
+    await AsyncStorage.setItem(CUSTOMERS_STORAGE_KEY, JSON.stringify([cust('p', { name: 'Pat Smith', odooId: 7, syncedAt: T0 })]));
+    await renderApp('/customers');
+    await settle();
+    await act(async () => router.push('/team'));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('team-url'), 'x.test');
+    await fireEvent.changeText(screen.getByTestId('team-db'), 'x');
+    await fireEvent.changeText(screen.getByTestId('team-login'), 'j');
+    await fireEvent.changeText(screen.getByTestId('team-secret'), 'k');
+    await fireEvent.press(screen.getByTestId('team-signin-go'));
+    await settle();
+    await act(async () => router.push({ pathname: '/new-job', params: { customer: 'p' } }));
+    await settle();
+    await fireEvent.press(screen.getByTestId('new-job-different'));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('job-address-search'), 'Calib');
+    await fireEvent.press(await screen.findByTestId('job-address-found-30', {}, { timeout: 3000 }));
+    await settle();
+    expect(screen.getByTestId('service-address-31')).toHaveTextContent(/218 N Main St, Lockhart 78644/);
+    await fireEvent.press(screen.getByTestId('service-address-31'));
+    await settle();
+    expect(screen.getByTestId('new-job-address').props.value).toBe('218 N Main St, Lockhart 78644');
+    expect(screen.getByTestId('new-job-name').props.value).toBe('Pat Smith');
   });
 });
 
