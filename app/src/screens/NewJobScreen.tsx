@@ -214,6 +214,7 @@ export function NewJobScreen() {
           {different ? (
             <ServiceAddressPicker
               partnerId={picked.odooId}
+              billedName={picked.name}
               value={shipTo?.id}
               onPick={(a) => {
                 setAddress(a.address);

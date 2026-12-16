@@ -157,7 +157,7 @@ export function JobAddressScreen({ job }: { job: Job }) {
               }}
             />
           ) : client ? (
-            <Action label="Change customer" onPress={() => setChanging(true)} testID="job-address-change" />
+            <Action label="Service address is another customer's" onPress={() => setChanging(true)} testID="job-address-change" />
           ) : null}
         </>
       )}
@@ -167,7 +167,7 @@ export function JobAddressScreen({ job }: { job: Job }) {
 }
 
 /** Searches Odoo's customers by name or street; picking one lists their addresses. */
-function CustomerSearch({ onPick }: { onPick: (c: FoundCustomer) => void }) {
+export function CustomerSearch({ onPick }: { onPick: (c: FoundCustomer) => void }) {
   const styles = useStyles();
   const { client } = useOdoo();
   const [q, setQ] = useState('');
