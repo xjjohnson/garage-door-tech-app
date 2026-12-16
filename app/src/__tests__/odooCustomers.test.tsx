@@ -234,6 +234,31 @@ describe('a customer\'s addresses in Odoo', () => {
     expect(house.name).toBe('Unit B');
     expect(screen.getByTestId(`customer-address-${house.id}`)).toHaveTextContent(/Unit B · 400 Main St/);
   });
+  it('on New job, "Different service address" lists the customer\'s saved sites by name and picks one', async () => {
+    const o = fakeOdoo();
+    o.partners.push({ id: 21, parent_id: 7, type: 'other', name: 'Caliber Collision', street: '218 N Main St', city: 'Lockhart', zip: '78644' });
+    jest.spyOn(globalThis, 'fetch').mockImplementation(((url: string, init: Parameters<Fetch>[1]) => o.fetchFn(url, init)) as unknown as typeof fetch);
+    await AsyncStorage.setItem(CUSTOMERS_STORAGE_KEY, JSON.stringify([cust('p', { name: 'Pat Smith', odooId: 7, syncedAt: T0 })]));
+    await renderApp('/customers');
+    await settle();
+    await act(async () => router.push('/team'));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('team-url'), 'x.test');
+    await fireEvent.changeText(screen.getByTestId('team-db'), 'x');
+    await fireEvent.changeText(screen.getByTestId('team-login'), 'j');
+    await fireEvent.changeText(screen.getByTestId('team-secret'), 'k');
+    await fireEvent.press(screen.getByTestId('team-signin-go'));
+    await settle();
+    await act(async () => router.push({ pathname: '/new-job', params: { customer: 'p' } }));
+    await settle();
+    expect(screen.queryByTestId('service-address')).toBeNull();
+    await fireEvent.press(screen.getByTestId('new-job-different'));
+    await settle();
+    expect(screen.getByTestId('service-address-21')).toHaveTextContent(/Caliber Collision.*218 N Main St, Lockhart 78644/);
+    await fireEvent.press(screen.getByTestId('service-address-21'));
+    await settle();
+    expect(screen.getByTestId('new-job-address').props.value).toBe('218 N Main St, Lockhart 78644');
+  });
 });
 
 describe('a customer\'s page shows Odoo\'s jobs, quotes and invoices', () => {
