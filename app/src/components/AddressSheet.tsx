@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { AddressSuggestions } from './AddressSuggestions';
 import { useKeyboardHeight } from '../lib/useKeyboardHeight';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
@@ -21,6 +21,7 @@ export function AddressSheet({
   initial,
   busy,
   error,
+  extra,
   onSave,
   onCancel,
 }: {
@@ -29,6 +30,8 @@ export function AddressSheet({
   initial?: AddressFields;
   busy?: boolean;
   error?: string | null;
+  /** Shown under the fields (the work done at this address). */
+  extra?: ReactNode;
   onSave: (f: AddressFields) => void;
   onCancel: () => void;
 }) {
@@ -77,6 +80,7 @@ export function AddressSheet({
                 ) : null}
               </View>
             ))}
+            {extra}
           </ScrollView>
           {error ? (
             <Text style={styles.error} testID="address-error">

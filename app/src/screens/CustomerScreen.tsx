@@ -23,6 +23,9 @@ import { DeletePlan, planCustomerDelete, runCustomerDelete } from '../lib/custom
 import { CustomerTypeRow } from '../components/CustomerTypeRow';
 import { addressLine, ContactAddress, typeLabel } from '../lib/odooContacts';
 import { useContactAddresses } from '../lib/useContactAddresses';
+import { useAddressWork } from '../lib/useAddressWork';
+import { workSummary } from '../lib/odooAddressWork';
+import { AddressWorkList } from '../components/AddressWorkList';
 import { AddressSuggestions } from '../components/AddressSuggestions';
 import { QuickAction } from '../components/Buttons';
 import { mapsLink } from '../lib/schedule';
@@ -200,6 +203,7 @@ function Addresses({ partnerId }: { partnerId: number }) {
   const styles = useStyles();
   const { addresses, error, busy, online, save } = useContactAddresses(partnerId);
   const [editing, setEditing] = useState<ContactAddress | 'new' | null>(null);
+  const work = useAddressWork(addresses.map((a) => a.id));
   return (
     <View style={styles.stack} testID="customer-addresses">
       <Text style={styles.section} accessibilityRole="header">
@@ -211,6 +215,7 @@ function Addresses({ partnerId }: { partnerId: number }) {
           <Text style={styles.meta}>{typeLabel(a.type)}</Text>
           <Text style={styles.jobTitle}>{addressLine(a) || 'No address'}</Text>
           {a.phone ? <Text style={styles.detail}>Phone: {a.phone}</Text> : null}
+          <Text style={styles.detail} testID={`customer-address-work-${a.id}`}>{workSummary(work[a.id], formatMoney)}</Text>
         </Pressable>
       ))}
       {error && editing === null ? <Text style={styles.meta}>Couldn&apos;t read Odoo&apos;s addresses: {error}</Text> : null}
@@ -220,6 +225,7 @@ function Addresses({ partnerId }: { partnerId: number }) {
         initial={editing && editing !== 'new' ? { type: editing.type, name: editing.name, address: editing.address, phone: editing.phone, email: editing.email } : undefined}
         busy={busy}
         error={editing !== null ? error : null}
+        extra={editing && editing !== 'new' ? <AddressWorkList partnerId={partnerId} address={editing.address} work={work[editing.id]} onOpenInvoice={(id) => { setEditing(null); router.push({ pathname: '/odoo-record/[kind]/[id]', params: { kind: 'invoices', id: String(id) } }); }} /> : null}
         onCancel={() => setEditing(null)}
         onSave={async (f) => {
           if (await save(f, editing && editing !== 'new' ? editing.id : undefined)) setEditing(null);

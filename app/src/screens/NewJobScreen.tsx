@@ -17,7 +17,8 @@ import { rememberPoint } from '../lib/useGeocode';
 import { useJobs } from '../lib/useJobs';
 import { useMaintenancePlans } from '../lib/useMaintenancePlans';
 import { toTicketPlan } from '../components/PlanRow';
-import { setPlan } from '../lib/ticket';
+import { setPlan, ShipTo } from '../lib/ticket';
+import { ServiceAddressPicker } from '../components/ServiceAddressPicker';
 import { useOdoo } from '../lib/useOdoo';
 import { coverText, fetchCover, fetchUnits, Unit, Cover, fetchEarlierJobs, EarlierJob } from '../lib/jobLinks';
 import { fetchOpenOrders, OpenOrder, ticketFromOrder } from '../lib/odooOpenOrders';
@@ -53,7 +54,12 @@ export function NewJobScreen() {
   const suggestions = picked ? [] : suggestCustomers(customers, name);
   // After a pick (a customer or a suggested address) the address list stays closed until it's edited.
   const [addressPicked, setAddressPicked] = useState(false);
-  const places = useAddressSuggestions(address, addressPicked || !!picked);
+  // Typing in the address box turns suggestions on again, even for a saved customer (one with no address on file needs them most).
+  const [addressTyped, setAddressTyped] = useState(false);
+  // "Different service address": a customer whose jobs are at a different site each time.
+  const [different, setDifferent] = useState(false);
+  const [shipTo, setShipTo] = useState<ShipTo | undefined>(undefined);
+  const places = useAddressSuggestions(address, addressPicked || (!!picked && !addressTyped && !different));
   // Work waiting on approval, or approved and not invoiced: this job can pick up that order instead of starting a new ticket.
   const [orders, setOrders] = useState<OpenOrder[]>([]);
   const [orderPick, setOrderPick] = useState<OpenOrder | null>(null);
@@ -96,6 +102,9 @@ export function NewJobScreen() {
     setPicked(c);
     setName(c.name);
     setAddress(c.address);
+    setAddressTyped(false);
+    setDifferent(false);
+    setShipTo(undefined);
     setPhone(c.phone);
   };
   // Opened from a customer's page ("New job for ..."): start with them picked.
@@ -114,6 +123,7 @@ export function NewJobScreen() {
     if (c && !name.trim()) pick(c);
     // A house under a customer: their details, at this house.
     if (a.addressId || !c || name.trim()) setAddress(a.address);
+    if (different && a.addressId) setShipTo({ id: a.addressId, address: a.address });
     if (a.addressId && !c && !name.trim() && a.customerName) setName(a.customerName);
     if (a.point) rememberPoint(a.address, a.point);
     setAddressPicked(true);
@@ -135,6 +145,7 @@ export function NewJobScreen() {
       setLinking(false);
     }
     const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: name, address, phone, notes: '' }, { title: '' }, { what, customerId: picked?.id, ...(earlierPick ? { earlierJob: { id: earlierPick.id, name: earlierPick.name }, ...(unitPick.length ? { units: unitPick } : {}) } : {}) });
+    if (shipTo) setTicket(job.id, (t) => ({ ...t, shipTo }));
     if (linked) {
       const t = linked;
       setOdooOrder(job.id, t.order!);
@@ -154,7 +165,11 @@ export function NewJobScreen() {
         value={name}
         onChangeText={(v) => {
           setName(v);
-          if (picked && v !== picked.name) setPicked(null);
+          if (picked && v !== picked.name) {
+            setPicked(null);
+            setDifferent(false);
+            setShipTo(undefined);
+          }
         }}
         placeholder="Name or phone"
         placeholderTextColor={colors.muted}
@@ -174,6 +189,8 @@ export function NewJobScreen() {
         value={address}
         onChangeText={(v) => {
           setAddress(v);
+          setShipTo(undefined);
+          setAddressTyped(true);
           setAddressPicked(false);
         }}
         placeholder="Address"
@@ -191,6 +208,22 @@ export function NewJobScreen() {
           <Text style={styles.suggestSub}>{a.name ? `${a.address} · ${a.addressId ? 'House in Odoo' : 'Saved customer'}` : [a.city, a.zip].filter(Boolean).join(' ')}</Text>
         </Pressable>
       ))}
+      {picked?.odooId ? (
+        <>
+          <Action label={different ? 'Different service address ✓' : 'Different service address'} onPress={() => setDifferent((d) => !d)} testID="new-job-different" />
+          {different ? (
+            <ServiceAddressPicker
+              partnerId={picked.odooId}
+              value={shipTo?.id}
+              onPick={(a) => {
+                setAddress(a.address);
+                setShipTo({ id: a.id, address: a.address });
+                setAddressPicked(true);
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
       <TextInput value={phone} onChangeText={setPhone} placeholder="Phone" placeholderTextColor={colors.muted} keyboardType="phone-pad" accessibilityLabel="Phone" testID="new-job-phone" style={styles.input} />
 
       {kinds.length > 1 ? (
