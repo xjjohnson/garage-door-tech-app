@@ -13,7 +13,7 @@ import { addressParts } from './geocode';
 import { squashStreet } from './odooJobs';
 import { isTrackable, orderLocation } from './odooEquipment';
 
-type Caller = Pick<OdooClient, 'call' | 'session'>;
+export type Caller = Pick<OdooClient, 'call' | 'session'>;
 
 export interface HouseEquipment {
   id: number;

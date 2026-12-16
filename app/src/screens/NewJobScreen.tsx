@@ -53,7 +53,9 @@ export function NewJobScreen() {
   const suggestions = picked ? [] : suggestCustomers(customers, name);
   // After a pick (a customer or a suggested address) the address list stays closed until it's edited.
   const [addressPicked, setAddressPicked] = useState(false);
-  const places = useAddressSuggestions(address, addressPicked || !!picked);
+  // Typing in the address box turns suggestions on again, even for a saved customer (one with no address on file needs them most).
+  const [addressTyped, setAddressTyped] = useState(false);
+  const places = useAddressSuggestions(address, addressPicked || (!!picked && !addressTyped));
   // Work waiting on approval, or approved and not invoiced: this job can pick up that order instead of starting a new ticket.
   const [orders, setOrders] = useState<OpenOrder[]>([]);
   const [orderPick, setOrderPick] = useState<OpenOrder | null>(null);
@@ -96,6 +98,7 @@ export function NewJobScreen() {
     setPicked(c);
     setName(c.name);
     setAddress(c.address);
+    setAddressTyped(false);
     setPhone(c.phone);
   };
   // Opened from a customer's page ("New job for ..."): start with them picked.
@@ -174,6 +177,7 @@ export function NewJobScreen() {
         value={address}
         onChangeText={(v) => {
           setAddress(v);
+          setAddressTyped(true);
           setAddressPicked(false);
         }}
         placeholder="Address"
