@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { DEFAULT_MATCH_FORM } from '../lib/forms';
@@ -142,6 +143,7 @@ describe('Estimates (screen)', () => {
   };
   const saved = async () => parseJobs(await AsyncStorage.getItem(JOBS_STORAGE_KEY))[0]!;
   const addLine = async (name: string, price: string) => {
+    await fireEvent.press(screen.getByTestId('ticket-extra-more'));
     await fireEvent.press(screen.getByTestId('ticket-typed-open'));
     await fireEvent.changeText(screen.getByTestId('ticket-typed-name'), name);
     await fireEvent.changeText(screen.getByTestId('ticket-typed-price'), price);
@@ -202,7 +204,20 @@ describe('Estimates (screen)', () => {
     await addLine('Replace the door', '900');
     const before = await saved();
     const repairId = before.estimates![0]!.id!;
-    await signNow(`estimate-sign-${repairId}`);
+    // The customer's page lists both, with nothing to edit and no Odoo or truck words.
+    await fireEvent.press(screen.getByTestId('ticket-show'));
+    await settle();
+    const page = screen.getByTestId('customer-view');
+    expect(page).toHaveTextContent(/For Josh.*Estimate 1.*Repair the spring.*\$150.*Estimate 2.*Replace the door.*\$900/);
+    expect(page).not.toHaveTextContent(/Odoo|truck|Remove|quotation/i);
+    expect(screen.getByTestId('customer-foot')).toHaveTextContent(/estimated tax/);
+    await signNow(`customer-choose-${repairId}`);
+    // The one not chosen is gone, and there is nothing left to tap.
+    expect(screen.getByTestId(`customer-signed-${repairId}`)).toHaveTextContent(/Approved by Josh/);
+    expect(screen.queryByText('Replace the door')).toBeNull();
+    expect(screen.queryByTestId(`customer-choose-${repairId}`)).toBeNull();
+    await act(async () => router.back());
+    await settle();
     const j = await saved();
     expect(j.ticket).toMatchObject({ title: 'Estimate 1', pickedAt: expect.any(Number), signed: { by: 'Josh' } });
     expect(j.estimates![0]).toMatchObject({ declinedAt: expect.any(Number) });

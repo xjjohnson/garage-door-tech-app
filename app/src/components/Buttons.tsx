@@ -24,6 +24,16 @@ export function Action({ label, onPress, primary, grow, disabled, testID, hint }
   );
 }
 
+/** A small rounded button for the extras on a screen. `on` marks one that is open or already has something in it. */
+export function Pill({ label, onPress, on, testID, hint }: { label: string; onPress: () => void; on?: boolean; testID?: string; hint?: string }) {
+  const styles = useStyles();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!on }} accessibilityHint={hint} testID={testID} style={({ pressed }) => [styles.pill, on && styles.pillOn, pressed && styles.pressed]}>
+      <Text style={styles.pillText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** A row that opens another page: a label, a detail line and a chevron. */
 export function NavRow({ label, detail, href, onPress, testID, badge }: { label: string; detail?: string; href?: Href; onPress?: () => void; testID?: string; badge?: string }) {
   const styles = useStyles();
@@ -59,6 +69,9 @@ export function QuickAction({ icon, label, onPress, testID }: { icon: IconName; 
 const useStyles = makeStyles(() => ({
   quick: { flex: 1, minHeight: touch.min, alignItems: 'center', justifyContent: 'center', gap: sp(4), paddingVertical: sp(10), borderRadius: radius.card, backgroundColor: colors.card, borderWidth: bw(1), borderColor: colors.line, ...shadow },
   quickText: { fontSize: fs(14), fontWeight: '800', color: colors.text },
+  pill: { minHeight: 44, borderRadius: radius.pill, borderWidth: bw(1.5), borderColor: colors.border, justifyContent: 'center', paddingHorizontal: sp(14), backgroundColor: colors.card },
+  pillOn: { borderColor: colors.selected, backgroundColor: colors.info },
+  pillText: { fontSize: fs(15), fontWeight: '800', color: colors.text },
   grow: { flex: 1 },
   button: { minHeight: touch.min, borderRadius: radius.field, borderWidth: bw(1.5), borderColor: colors.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: sp(14), backgroundColor: colors.card },
   primary: { backgroundColor: colors.selected, borderColor: colors.selected },

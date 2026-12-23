@@ -121,6 +121,53 @@ export function moveLine(t: Ticket, id: string, dir: -1 | 1): Ticket {
   return { ...t, lines: [...lines.slice(0, a), ...lines.slice(b, nextEnd), ...lines.slice(a, b), ...lines.slice(nextEnd)] };
 }
 
+/**
+ * A ticket with no headings, as the Ticket screen shows it: a Labor list and a Parts list. A note stays with the
+ * line before it. Only the way it's shown; the order in Odoo is still the one list.
+ */
+export function laborAndParts(lines: TicketLine[]): { labor: TicketLine[]; parts: TicketLine[] } {
+  const labor: TicketLine[] = [];
+  const parts: TicketLine[] = [];
+  let into = labor;
+  for (const l of orderLines(lines)) {
+    if (!isText(l)) into = l.kind === 'material' ? parts : labor;
+    into.push(l);
+  }
+  return { labor, parts };
+}
+
+/** The nearest line of the same kind above or below, skipping the other list's lines. */
+function neighbour(t: Ticket, id: string, dir: -1 | 1): TicketLine | undefined {
+  const line = t.lines.find((l) => l.id === id);
+  if (!line || isText(line) || line.planFee) return undefined;
+  const same = orderLines(t.lines).filter((l) => !isText(l) && !l.planFee && (l.kind === 'material') === (line.kind === 'material'));
+  return same[same.findIndex((l) => l.id === id) + dir];
+}
+
+/** Whether moving a line would change what the Labor or Parts list shows. */
+export const canMoveShown = (t: Ticket, id: string, dir: -1 | 1): boolean =>
+  hasSections(t.lines) || t.lines.some((l) => l.id === id && isText(l)) ? canMove(t, id, dir) : !!neighbour(t, id, dir);
+
+/** Moves a line one place in the list it's shown in. Without headings that is Labor or Parts, and its notes go along. */
+export function moveShown(t: Ticket, id: string, dir: -1 | 1): Ticket {
+  if (hasSections(t.lines) || t.lines.some((l) => l.id === id && isText(l))) return moveLine(t, id, dir);
+  const other = neighbour(t, id, dir);
+  if (!other) return t;
+  const lines = orderLines(t.lines);
+  // A line and the notes right after it.
+  const span = (from: TicketLine[], x: string): [number, number] => {
+    const a = from.findIndex((l) => l.id === x);
+    let b = a + 1;
+    while (b < from.length && isText(from[b])) b++;
+    return [a, b];
+  };
+  const [a, b] = span(lines, id);
+  const rest = [...lines.slice(0, a), ...lines.slice(b)];
+  const [c, d] = span(rest, other.id);
+  const at = dir < 0 ? c : d;
+  return { ...t, lines: [...rest.slice(0, at), ...lines.slice(a, b), ...rest.slice(at)] };
+}
+
 /** Moves a priced line or note to the end of a section (null: above the first heading). Headings and the plan fee don't move this way. */
 export function moveToSection(t: Ticket, id: string, to: string | null): Ticket {
   const line = t.lines.find((l) => l.id === id);

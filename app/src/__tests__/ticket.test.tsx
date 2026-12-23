@@ -239,6 +239,7 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('job-open-ticket'));
     await settle();
 
+    await fireEvent.press(screen.getByTestId('ticket-extra-more'));
     await fireEvent.press(screen.getByTestId('ticket-group'));
     await settle();
     let t = (await saved()).ticket!;
@@ -258,12 +259,61 @@ describe('Ticket screen', () => {
 
     // Move the opener up under Labor with Move to section.
     const opener = t.lines[3]!.id;
-    await fireEvent.press(screen.getByTestId(`ticket-more-menu-${opener}`));
-    await fireEvent.press(screen.getByTestId(`ticket-to-${opener}`));
+    await fireEvent.press(screen.getByTestId(`ticket-line-${opener}`));
+    await fireEvent.press(screen.getByTestId(`ticket-move-${opener}`));
     await fireEvent.press(screen.getByTestId(`ticket-to-${opener}-${labor}`));
     await settle();
     t = (await saved()).ticket!;
     expect(t.lines.map((l) => l.name)).toEqual(['Labor', 'Residential Motor Install', 'Chamberlain belt drive', 'Parts', 'Belt, 8ft']);
+  });
+
+  it('adds several items, with counts, in one trip to the price book', async () => {
+    await seed();
+    await renderApp('/ticket/j1');
+    await settle();
+    // Labor and Parts are there before anything is on the ticket.
+    await fireEvent.press(screen.getByTestId('ticket-add-material'));
+    await settle();
+    await fireEvent.changeText(screen.getByTestId('price-book-search'), 'chamberlain');
+    await settle();
+    expect(screen.queryByTestId('ticket-add-go')).toBeNull();
+    await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('price-book-less-1'));
+    expect(screen.getByTestId('price-book-qty-1')).toHaveTextContent('2');
+    expect(screen.getByTestId('ticket-add-count')).toHaveTextContent(/2 items/);
+    expect(screen.getByTestId('ticket-add-total')).toHaveTextContent('$458');
+    // Nothing is on the ticket yet, and going back says so instead of losing them.
+    expect((await saved()).ticket).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('ticket-add-page-close'));
+    expect(screen.getByTestId('ticket-add-leaving')).toHaveTextContent(/2 items aren't on the ticket/);
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
+    await settle();
+    const t = (await saved()).ticket!;
+    expect(t.lines.map((l) => [l.name, l.qty])).toEqual([['Chamberlain belt drive', 2]]);
+    // Not on the truck: said on the line, and by the button it holds up.
+    expect(screen.getByTestId(`ticket-line-${t.lines[0]!.id}`)).toHaveTextContent(/2 × \$229 · not on truck/);
+    expect(screen.getByTestId('ticket-dock-parts')).toHaveTextContent(/1 part to sort out/);
+  });
+
+  it('keeps a price that was typed when Done is tapped, and takes a line off', async () => {
+    await seed();
+    const job = await saved();
+    await AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify([{ ...job, ticket: addItem(addItem(EMPTY_TICKET, OPENER, 'a'), INSTALL, 'b') }]));
+    await renderApp('/ticket/j1');
+    await settle();
+    await fireEvent.press(screen.getByTestId('ticket-line-b'));
+    expect(screen.getByTestId('ticket-less-b')).toBeDisabled();
+    await fireEvent.changeText(screen.getByTestId('ticket-price-b'), '175.50');
+    await fireEvent.press(screen.getByTestId('ticket-line-done'));
+    await settle();
+    expect((await saved()).ticket!.lines[1]!.unitCents).toBe(17550);
+    await fireEvent.press(screen.getByTestId('ticket-line-a'));
+    await fireEvent.press(screen.getByTestId('ticket-remove-a'));
+    await settle();
+    expect((await saved()).ticket!.lines.map((l) => l.id)).toEqual(['b']);
+    expect(screen.queryByTestId('ticket-line-sheet')).toBeNull();
   });
 
   it('builds the ticket from the price book and by hand, then makes the invoice', async () => {
@@ -282,12 +332,14 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('price-book-cat-Openers'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     await fireEvent.press(screen.getByTestId('ticket-add-service'));
     await settle();
     await fireEvent.changeText(screen.getByTestId('price-book-search'), 'motor');
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-2'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
 
     let t = (await saved()).ticket!;
@@ -300,10 +352,13 @@ describe('Ticket screen', () => {
     expect(screen.getByTestId('ticket-totals-source')).toHaveTextContent(/Estimate on the phone/);
 
     const opener = t.lines[0]!.id;
+    await fireEvent.press(screen.getByTestId(`ticket-line-${opener}`));
     await fireEvent.press(screen.getByTestId(`ticket-more-${opener}`));
     await fireEvent.changeText(screen.getByTestId(`ticket-price-${opener}`), '200');
     await fireEvent(screen.getByTestId(`ticket-price-${opener}`), 'endEditing');
+    await fireEvent.press(screen.getByTestId('ticket-line-done'));
     await settle();
+    await fireEvent.press(screen.getByTestId('ticket-extra-more'));
     await fireEvent.press(screen.getByTestId('ticket-typed-open'));
     await fireEvent.changeText(screen.getByTestId('ticket-typed-name'), 'Haul away old opener');
     await fireEvent.changeText(screen.getByTestId('ticket-typed-price'), '25');
@@ -319,6 +374,7 @@ describe('Ticket screen', () => {
     expect(screen.getByTestId('ticket-total')).toHaveTextContent('$658');
 
     // Saved as an estimate (no Odoo here: on the phone).
+    await fireEvent.press(screen.getByTestId('ticket-send'));
     await fireEvent.press(screen.getByTestId('ticket-save-estimate'));
     await settle();
     expect(screen.getByTestId('ticket-estimate-note')).toHaveTextContent(/Estimate saved on the phone/);
@@ -462,6 +518,7 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('price-book-cat-Openers'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     await act(async () => jest.advanceTimersByTime(1600));
     await settle(20);
@@ -550,19 +607,22 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('price-book-cat-Openers'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     await fireEvent.press(screen.getByTestId('ticket-add-service'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-cat-Services'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-2'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     expect(calls.some((c) => c.model === 'sale.order' && c.method === 'create')).toBe(false);
 
     await act(async () => jest.advanceTimersByTime(1600));
     await settle(20);
-    expect(screen.getByTestId('ticket-totals-source')).toHaveTextContent(/Odoo's numbers, from quotation S00070/);
+    expect(screen.getByTestId('ticket-totals-source')).toHaveTextContent(/from Odoo, quotation S00070/);
     expect(screen.getByTestId('ticket-total')).toHaveTextContent('$447.89');
+    await fireEvent.press(screen.getByTestId('ticket-send'));
     await fireEvent.press(screen.getByTestId('ticket-save-estimate'));
     await settle();
     expect(screen.getByTestId('ticket-estimate-note')).toHaveTextContent(/Estimate saved in Odoo as quotation S00070, \$447\.89/);
@@ -640,6 +700,7 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('price-book-cat-Openers'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     const line = (await saved()).ticket!.lines[0]!;
     expect(screen.getByTestId('ticket-parts-missing')).toHaveTextContent(new RegExp(OPENER.name));
@@ -669,6 +730,7 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('price-book-cat-Openers'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     await act(async () => jest.advanceTimersByTime(1600));
     await settle(20);
@@ -676,7 +738,9 @@ describe('Ticket screen', () => {
 
     // Change a line and finish before the totals come back; Odoo refuses the new lines.
     const line = (await saved()).ticket!.lines[0]!;
+    await fireEvent.press(screen.getByTestId(`ticket-line-${line.id}`));
     await fireEvent.press(screen.getByTestId(`ticket-more-${line.id}`));
+    await fireEvent.press(screen.getByTestId('ticket-line-done'));
     await settle();
     await fireEvent.press(screen.getByTestId('ticket-make-invoice'));
     await settle(20);
@@ -702,13 +766,16 @@ describe('Ticket screen', () => {
     await fireEvent.press(screen.getByTestId('price-book-cat-Openers'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-1'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
     await fireEvent.press(screen.getByTestId('ticket-add-service'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-cat-Services'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-pick-2'));
+    await fireEvent.press(screen.getByTestId('ticket-add-go'));
     await settle();
+    await fireEvent.press(screen.getByTestId('ticket-extra-more'));
     await fireEvent.changeText(screen.getByTestId('ticket-ref'), 'PO 4471');
     await settle();
     expect((await saved()).ticket?.ref).toBe('PO 4471');

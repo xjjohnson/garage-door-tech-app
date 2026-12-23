@@ -1,15 +1,16 @@
 import { makeStyles } from '../lib/makeStyles';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
 import { Action } from '../components/Buttons';
-import { ChipOption, ChipRow, MeasureField, SectionTitle, Segmented } from '../components/controls';
+import { KeyboardBackdrop } from '../components/KeyboardBackdrop';
+import { ChipOption, ChipRow, MeasureField, Segmented } from '../components/controls';
 import { Business, PAY_LABEL, PAY_METHODS, payLinks, PayMethod } from '../lib/invoices';
 import { QrCode } from '../components/QrCode';
 import { cents, formatMoney, priceText } from '../lib/prices';
 import { addText, addTyped, isText, LineKind, lineTotal, newLineId, removeLine, setPrice, setQty, Ticket, TicketLine, depositTotal, Deposit } from '../lib/ticket';
-import { canMove, groupIntoLaborAndParts, hasSections, headings, moveLine, moveToSection, orderLines, renameLine, sectionTotals } from '../lib/ticketSections';
+import { canMoveShown, hasSections, headings, laborAndParts, moveShown, moveToSection, orderLines, renameLine, sectionTotals } from '../lib/ticketSections';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
 
 export const TERMS_OPTIONS: ChipOption<'on' | 'off'>[] = [
@@ -23,9 +24,8 @@ const METHOD_OPTIONS: ChipOption<PayMethod>[] = PAY_METHODS.map((m) => ({ label:
  * the ticket until Create invoice, which records them as the invoice's first
  * payments, so Odoo gets them with the invoice.
  */
-export function Deposits({ business, note, saved, deposits, total, onAdd, onRemove }: { business: Business; note: string; saved: string; deposits: Deposit[]; total: number; onAdd: (d: Omit<Deposit, 'id' | 'at'>) => void; onRemove: (id: string) => void }) {
+export function Deposits({ business, note, saved, deposits, total, open, setOpen, onAdd, onRemove }: { business: Business; note: string; saved: string; deposits: Deposit[]; total: number; /** The form for a new one is showing. */ open: boolean; setOpen: (open: boolean) => void; onAdd: (d: Omit<Deposit, 'id' | 'at'>) => void; onRemove: (id: string) => void }) {
   const styles = useStyles();
-  const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<PayMethod>('cash');
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
@@ -111,9 +111,7 @@ export function Deposits({ business, note, saved, deposits, total, onAdd, onRemo
           />
           <Action label="Cancel" onPress={() => setOpen(false)} testID="ticket-deposit-cancel" />
         </>
-      ) : (
-        <Action label={taken > 0 ? 'Take another deposit' : 'Take a deposit'} onPress={() => setOpen(true)} testID="ticket-deposit" />
-      )}
+      ) : null}
     </View>
   );
 }
@@ -139,190 +137,241 @@ export function CustomerRef({ value, placeholder, onChange }: { value: string; p
   );
 }
 
-function LineRow({ line, locked, onQty, onPrice, onRemove, onMenu }: { line: TicketLine; locked: boolean; onQty: (q: number) => void; onPrice: (c: number) => void; onRemove: () => void; onMenu?: () => void }) {
+/** What the truck says about a part on the ticket: "on truck", or a warning. */
+export interface TruckNote {
+  text: string;
+  bad?: boolean;
+}
+
+/** One line of the ticket, short: tap it to change it. */
+function LineRow({ line, locked, truck, onPress }: { line: TicketLine; locked: boolean; truck?: TruckNote; onPress: () => void }) {
   const styles = useStyles();
-  const [price, setPriceText] = useState(priceText(line.unitCents));
-  useEffect(() => setPriceText(priceText(line.unitCents)), [line.unitCents]);
+  if (isText(line)) {
+    return (
+      <Pressable onPress={onPress} disabled={locked} accessibilityRole="button" accessibilityHint="Moves or removes this note" testID={`ticket-text-${line.id}`} style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
+        <Text style={[styles.meta, styles.grow]}>{`Note: ${line.name}`}</Text>
+      </Pressable>
+    );
+  }
   return (
-    <View style={styles.line} testID={`ticket-line-${line.id}`}>
-      <View style={styles.lineTop}>
+    <Pressable onPress={onPress} disabled={locked} accessibilityRole="button" accessibilityHint="Changes the count or price, moves or removes it" testID={`ticket-line-${line.id}`} style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
+      <View style={styles.grow}>
         <Text style={styles.name}>{line.name}</Text>
-        <Text style={styles.chip} testID={`ticket-kind-${line.id}`}>{line.kind === 'material' ? 'Part' : 'Labor'}</Text>
-        <Text style={styles.amount}>{formatMoney(lineTotal(line))}</Text>
-      </View>
-      {locked ? (
         <Text style={styles.meta}>
           {line.qty} × {formatMoney(line.unitCents)}
+          {truck ? <Text style={[styles.meta, truck.bad && styles.bad]}>{` · ${truck.text}`}</Text> : null}
         </Text>
-      ) : (
-        <View style={styles.controls}>
-          <Small label="−" onPress={() => onQty(line.qty - 1)} testID={`ticket-less-${line.id}`} hint={line.qty <= 1 ? 'Takes it off' : 'One fewer'} />
-          <Text style={styles.qty} testID={`ticket-qty-${line.id}`}>
-            {line.qty}
-          </Text>
-          <Small label="+" onPress={() => onQty(line.qty + 1)} testID={`ticket-more-${line.id}`} hint="One more" />
-          <Text style={styles.each}>× $</Text>
-          <TextInput
-            value={price}
-            onChangeText={setPriceText}
-            onEndEditing={() => onPrice(cents(price))}
-            onSubmitEditing={() => onPrice(cents(price))}
-            keyboardType="decimal-pad"
-            accessibilityLabel={`Price each for ${line.name}`}
-            testID={`ticket-price-${line.id}`}
-            style={styles.price}
-          />
-          <Small label="Remove" onPress={onRemove} testID={`ticket-remove-${line.id}`} />
-          {onMenu ? <Small label="⋮" onPress={onMenu} testID={`ticket-more-menu-${line.id}`} hint="Move this line" /> : null}
+      </View>
+      <Text style={styles.amount}>{formatMoney(lineTotal(line))}</Text>
+    </Pressable>
+  );
+}
+
+/** The panel for one line: its count, price, place on the ticket, or off it. Changes show on the ticket right away. */
+function LineSheet({ line, ticket, onChange, onClose }: { line: TicketLine; ticket: Ticket; onChange: (fn: (t: Ticket) => Ticket) => void; onClose: () => void }) {
+  const styles = useStyles();
+  const [price, setPriceText] = useState(priceText(line.unitCents));
+  const [moving, setMoving] = useState(false);
+  useEffect(() => setPriceText(priceText(line.unitCents)), [line.unitCents]);
+  const text = isText(line);
+  const savePrice = () => {
+    if (!text && cents(price) !== line.unitCents) onChange((t) => setPrice(t, line.id, cents(price)));
+  };
+  const close = () => {
+    savePrice();
+    onClose();
+  };
+  const go = (fn: (t: Ticket) => Ticket) => {
+    savePrice();
+    onChange(fn);
+  };
+  const heads = headings(ticket.lines);
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={close}>
+      <KeyboardBackdrop style={styles.backdrop}>
+        <View style={styles.sheet} testID="ticket-line-sheet">
+          <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            <Text style={styles.sheetTitle} accessibilityRole="header">{line.name}</Text>
+            {!text ? (
+              <>
+                <View style={styles.sheetRow}>
+                  <Text style={styles.label}>Quantity</Text>
+                  <View style={styles.controls}>
+                    <Small label="−" onPress={() => go((t) => setQty(t, line.id, line.qty - 1))} disabled={line.qty <= 1} testID={`ticket-less-${line.id}`} hint="One fewer" />
+                    <Text style={styles.qty} testID={`ticket-qty-${line.id}`}>{line.qty}</Text>
+                    <Small label="+" onPress={() => go((t) => setQty(t, line.id, line.qty + 1))} testID={`ticket-more-${line.id}`} hint="One more" />
+                  </View>
+                </View>
+                <View style={styles.sheetRow}>
+                  <Text style={styles.label}>Price each, $</Text>
+                  <TextInput value={price} onChangeText={setPriceText} onEndEditing={savePrice} onSubmitEditing={savePrice} selectTextOnFocus keyboardType="decimal-pad" accessibilityLabel={`Price each for ${line.name}`} testID={`ticket-price-${line.id}`} style={styles.price} />
+                </View>
+                <View style={styles.sheetRow}>
+                  <Text style={styles.label}>Line total</Text>
+                  <Text style={styles.amount}>{formatMoney(lineTotal({ ...line, unitCents: Math.max(0, cents(price)) }))}</Text>
+                </View>
+              </>
+            ) : null}
+            <View style={styles.sheetRow}>
+              <Action label="Move" grow onPress={() => setMoving((m) => !m)} testID={`ticket-move-${line.id}`} />
+              <Action label="Remove" grow onPress={() => { onChange((t) => removeLine(t, line.id)); onClose(); }} testID={`ticket-remove-${line.id}`} />
+            </View>
+            {moving ? (
+              <View style={styles.menu} testID={`ticket-menu-${line.id}`}>
+                <Small label="Move up" onPress={() => go((t) => moveShown(t, line.id, -1))} testID={`ticket-up-${line.id}`} disabled={!canMoveShown(ticket, line.id, -1)} />
+                <Small label="Move down" onPress={() => go((t) => moveShown(t, line.id, 1))} testID={`ticket-down-${line.id}`} disabled={!canMoveShown(ticket, line.id, 1)} />
+                {heads.length > 0 ? <Small label="To the top, outside the sections" onPress={() => go((t) => moveToSection(t, line.id, null))} testID={`ticket-to-none-${line.id}`} /> : null}
+                {heads.map((h) => (
+                  <Small key={h.id} label={`To ${h.name}`} onPress={() => go((t) => moveToSection(t, line.id, h.id))} testID={`ticket-to-${line.id}-${h.id}`} />
+                ))}
+              </View>
+            ) : null}
+            <Action label="Done" primary onPress={close} testID="ticket-line-done" />
+          </ScrollView>
         </View>
-      )}
+      </KeyboardBackdrop>
+    </Modal>
+  );
+}
+
+/** Types a note for the customer, or a section heading. */
+export function TextForm({ kind, onAdd, onClose }: { kind: 'note' | 'section'; onAdd: (text: string) => void; onClose: () => void }) {
+  const styles = useStyles();
+  const [text, setText] = useState('');
+  const note = kind === 'note';
+  return (
+    <View style={styles.card} testID="ticket-text-form">
+      <TextInput value={text} onChangeText={setText} placeholder={note ? 'Note for the customer' : 'Section heading'} placeholderTextColor={colors.muted} multiline={note} accessibilityLabel={note ? 'Note' : 'Section heading'} testID="ticket-text-input" style={styles.input} />
+      <Action label={note ? 'Add note' : 'Add section'} primary disabled={!text.trim()} onPress={() => { onAdd(text); onClose(); }} testID="ticket-text-add" />
+      <Action label="Cancel" onPress={onClose} testID="ticket-text-cancel" />
     </View>
   );
 }
 
 /**
- * The ticket's lines as one ordered list, the way the quotation in Odoo reads: section heading bands with their
- * lines under them, notes among the lines. Lines move with buttons (up, down, to a section), not by dragging.
+ * The ticket's lines in cards: Labor and Parts, or one card for each section heading when the ticket has them (the
+ * way the quotation in Odoo reads). Each line is short; tapping it opens its panel.
  */
-export function TicketList({ ticket, frozen, jobId, now, onChange }: { ticket: Ticket; frozen: boolean; jobId: string; now: () => number; onChange: (fn: (t: Ticket) => Ticket) => void }) {
+export function TicketList({ ticket, frozen, jobId, now, truck, onChange }: { ticket: Ticket; frozen: boolean; jobId: string; now: () => number; truck: (l: TicketLine) => TruckNote | undefined; onChange: (fn: (t: Ticket) => Ticket) => void }) {
   const styles = useStyles();
   const lines = orderLines(ticket.lines);
-  const [menu, setMenu] = useState<string | null>(null);
-  const [picking, setPicking] = useState<string | null>(null);
-  const [adding, setAdding] = useState<{ kind: 'note' | 'section'; at?: string } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  // The section whose "+ Add" or "⋮" choices are showing.
+  const [menu, setMenu] = useState<{ id: string; what: 'add' | 'more' | 'note' } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
-  const [text, setText] = useState('');
   const totals = sectionTotals(lines);
-  const sections = hasSections(lines);
-  const heads = headings(lines);
-  const done = () => {
-    setMenu(null);
-    setPicking(null);
-  };
+  const editing = frozen ? undefined : lines.find((l) => l.id === open);
+  const toggle = (id: string, what: 'add' | 'more') => setMenu((m) => (m?.id === id && m.what === what ? null : { id, what }));
   const go = (fn: (t: Ticket) => Ticket) => {
     onChange(fn);
-    done();
+    setMenu(null);
   };
   const addPicked = (kind: LineKind, at?: string) => {
-    done();
+    setMenu(null);
     router.push({ pathname: '/ticket-add', params: { id: jobId, kind, ...(at ? { section: at } : {}) } });
   };
-  const moveMenu = (l: TicketLine) => (
-    <View style={styles.menu} testID={`ticket-menu-${l.id}`}>
-      <Small label="Move up" onPress={() => go((t) => moveLine(t, l.id, -1))} testID={`ticket-up-${l.id}`} disabled={!canMove(ticket, l.id, -1)} />
-      <Small label="Move down" onPress={() => go((t) => moveLine(t, l.id, 1))} testID={`ticket-down-${l.id}`} disabled={!canMove(ticket, l.id, 1)} />
-      {l.kind !== 'section' && sections ? <Small label="Move to section..." onPress={() => setPicking(picking === l.id ? null : l.id)} testID={`ticket-to-${l.id}`} /> : null}
-      {picking === l.id ? (
-        <View style={styles.menu}>
-          <Small label="No section" onPress={() => go((t) => moveToSection(t, l.id, null))} testID={`ticket-to-none-${l.id}`} />
-          {heads.map((h) => (
-            <Small key={h.id} label={h.name} onPress={() => go((t) => moveToSection(t, l.id, h.id))} testID={`ticket-to-${l.id}-${h.id}`} />
-          ))}
-        </View>
-      ) : null}
-      {l.kind === 'section' ? (
-        <>
-          <Small label="Rename" onPress={() => { setRenaming({ id: l.id, text: l.name }); done(); }} testID={`ticket-rename-${l.id}`} />
-          <Small label="Delete heading" onPress={() => go((t) => ({ ...t, lines: t.lines.filter((x) => x.id !== l.id) }))} testID={`ticket-text-remove-${l.id}`} hint="Keeps its lines, which fall into the section above" />
-        </>
-      ) : l.kind === 'note' ? (
-        <Small label="Remove" onPress={() => go((t) => removeLine(t, l.id))} testID={`ticket-text-remove-${l.id}`} />
-      ) : null}
+  const rows = (list: TicketLine[]) => list.map((l) => <LineRow key={l.id} line={l} locked={frozen || !!l.planFee} truck={truck(l)} onPress={() => setOpen(l.id)} />);
+  const card = (name: string, list: TicketLine[], kind: LineKind, testID: string) => (
+    <View style={styles.group}>
+      <View style={styles.groupHead}>
+        <Text style={styles.groupName}>{name.toUpperCase()}</Text>
+        {!frozen ? <AddLink label={`Add ${name.toLowerCase()}`} onPress={() => addPicked(kind)} testID={testID} /> : null}
+      </View>
+      {rows(list)}
     </View>
   );
-  const addForm = (at?: string) =>
-    adding && adding.at === at ? (
-      <View style={styles.card} testID="ticket-text-form">
-        <TextInput value={text} onChangeText={setText} placeholder={adding.kind === 'note' ? 'Note for the customer' : 'Section heading'} placeholderTextColor={colors.muted} multiline={adding.kind === 'note'} accessibilityLabel={adding.kind === 'note' ? 'Note' : 'Section heading'} testID="ticket-text-input" style={styles.input} />
-        <Action
-          label={adding.kind === 'note' ? 'Add note' : 'Add section'}
-          primary
-          disabled={!text.trim()}
-          onPress={() => {
-            const kind = adding.kind;
-            const id = newLineId(now());
-            onChange((t) => addText(t, kind, text, id, at));
-            setText('');
-            setAdding(null);
-          }}
-          testID="ticket-text-add"
-        />
-        <Action label="Cancel" onPress={() => { setText(''); setAdding(null); }} testID="ticket-text-cancel" />
-      </View>
-    ) : null;
-  const priced = lines.some((l) => !isText(l) && !l.planFee);
-  return (
-    <>
-      <SectionTitle>Ticket</SectionTitle>
-      {lines.map((l) =>
-        l.kind === 'section' ? (
-          <View key={l.id} style={styles.band} testID={`ticket-text-${l.id}`}>
-            {renaming?.id === l.id ? (
-              <>
-                <TextInput value={renaming.text} onChangeText={(v) => setRenaming({ id: l.id, text: v })} accessibilityLabel="Section heading" testID={`ticket-rename-input-${l.id}`} style={styles.input} />
-                <View style={styles.controls}>
-                  <Small label="Save" onPress={() => { const r = renaming; setRenaming(null); onChange((t) => renameLine(t, r.id, r.text)); }} testID={`ticket-rename-save-${l.id}`} />
-                  <Small label="Cancel" onPress={() => setRenaming(null)} testID={`ticket-rename-cancel-${l.id}`} />
-                </View>
-              </>
-            ) : (
-              <View style={styles.lineTop}>
-                <Text style={styles.bandName}>{l.name}</Text>
-                <Text style={styles.amount} testID={`ticket-section-total-${l.id}`}>{formatMoney(totals.get(l.id) ?? 0)}</Text>
-              </View>
-            )}
-            {!frozen && renaming?.id !== l.id ? (
-              <View style={styles.controls}>
-                <Small label="+ Add here" onPress={() => setPicking(picking === `add:${l.id}` ? null : `add:${l.id}`)} testID={`ticket-add-here-${l.id}`} />
-                <Small label="⋮" onPress={() => setMenu(menu === l.id ? null : l.id)} testID={`ticket-more-menu-${l.id}`} hint="Rename, move or delete this heading" />
-              </View>
-            ) : null}
-            {picking === `add:${l.id}` ? (
-              <View style={styles.menu}>
-                <Small label="Service" onPress={() => addPicked('service', l.id)} testID={`ticket-here-service-${l.id}`} />
-                <Small label="Material" onPress={() => addPicked('material', l.id)} testID={`ticket-here-material-${l.id}`} />
-                <Small label="Note" onPress={() => { done(); setAdding({ kind: 'note', at: l.id }); }} testID={`ticket-here-note-${l.id}`} />
-                <TypedLine prefix={`ticket-here-typed-${l.id}`} onAdd={(x) => go((t) => addTyped(t, x, newLineId(now()), l.id))} />
-              </View>
-            ) : null}
-            {menu === l.id ? moveMenu(l) : null}
-            {addForm(l.id)}
+  const section = (h: TicketLine, list: TicketLine[]) => (
+    <View key={h.id} style={styles.group} testID={`ticket-text-${h.id}`}>
+      {renaming?.id === h.id ? (
+        <View style={styles.inGroup}>
+          <TextInput value={renaming.text} onChangeText={(v) => setRenaming({ id: h.id, text: v })} accessibilityLabel="Section heading" testID={`ticket-rename-input-${h.id}`} style={styles.input} />
+          <View style={styles.controls}>
+            <Small label="Save" onPress={() => { const r = renaming; setRenaming(null); onChange((t) => renameLine(t, r.id, r.text)); }} testID={`ticket-rename-save-${h.id}`} />
+            <Small label="Cancel" onPress={() => setRenaming(null)} testID={`ticket-rename-cancel-${h.id}`} />
           </View>
-        ) : l.kind === 'note' ? (
-          <View key={l.id} style={styles.line} testID={`ticket-text-${l.id}`}>
-            <Text style={styles.meta}>{`Note: ${l.name}`}</Text>
-            {!frozen ? <Small label="⋮" onPress={() => setMenu(menu === l.id ? null : l.id)} testID={`ticket-more-menu-${l.id}`} hint="Move or remove this note" /> : null}
-            {menu === l.id ? moveMenu(l) : null}
-          </View>
-        ) : (
-          <View key={l.id}>
-            <LineRow line={l} locked={frozen || !!l.planFee} onQty={(q) => onChange((t) => setQty(t, l.id, q))} onPrice={(c) => onChange((t) => setPrice(t, l.id, c))} onRemove={() => onChange((t) => removeLine(t, l.id))} onMenu={frozen || l.planFee ? undefined : () => setMenu(menu === l.id ? null : l.id)} />
-            {menu === l.id ? moveMenu(l) : null}
-          </View>
-        ),
-      )}
-      {addForm(undefined)}
-      {!frozen ? (
-        <>
-          <Action label="+ Add a service" onPress={() => addPicked('service')} testID="ticket-add-service" />
-          <Action label="+ Add a material" onPress={() => addPicked('material')} testID="ticket-add-material" />
-          {!adding ? (
+        </View>
+      ) : (
+        <View style={styles.groupHead}>
+          <Text style={styles.groupName}>{h.name}</Text>
+          <Text style={styles.meta} testID={`ticket-section-total-${h.id}`}>{formatMoney(totals.get(h.id) ?? 0)}</Text>
+          {!frozen ? (
             <>
-              <Action label="+ Add a note" onPress={() => setAdding({ kind: 'note' })} testID="ticket-add-note" />
-              <Action label="+ Add a section" onPress={() => setAdding({ kind: 'section' })} testID="ticket-add-section" />
+              <AddLink label={`Add to ${h.name}`} onPress={() => toggle(h.id, 'add')} testID={`ticket-add-here-${h.id}`} />
+              <Pressable onPress={() => toggle(h.id, 'more')} accessibilityRole="button" accessibilityLabel={`Rename, move or delete ${h.name}`} testID={`ticket-more-menu-${h.id}`} style={styles.add}>
+                <Text style={styles.addText}>⋮</Text>
+              </Pressable>
             </>
           ) : null}
-          {!sections && priced ? <Action label="Group into Labor and Parts" onPress={() => onChange((t) => groupIntoLaborAndParts(t, () => newLineId(now(), Math.random)))} testID="ticket-group" /> : null}
-          <TypedLine onAdd={(l) => onChange((t) => addTyped(t, l, newLineId(now())))} />
-        </>
+        </View>
+      )}
+      {!frozen && menu?.id === h.id ? (
+        <View style={styles.inGroup}>
+          {menu.what === 'add' ? (
+            <>
+              <Small label="Labor" onPress={() => addPicked('service', h.id)} testID={`ticket-here-service-${h.id}`} />
+              <Small label="Parts" onPress={() => addPicked('material', h.id)} testID={`ticket-here-material-${h.id}`} />
+              <Small label="Note" onPress={() => setMenu({ id: h.id, what: 'note' })} testID={`ticket-here-note-${h.id}`} />
+              <TypedLine prefix={`ticket-here-typed-${h.id}`} onAdd={(x) => go((t) => addTyped(t, x, newLineId(now()), h.id))} />
+            </>
+          ) : menu.what === 'note' ? (
+            <TextForm kind="note" onAdd={(text) => onChange((t) => addText(t, 'note', text, newLineId(now()), h.id))} onClose={() => setMenu(null)} />
+          ) : (
+            <>
+              <Small label="Move up" onPress={() => go((t) => moveShown(t, h.id, -1))} testID={`ticket-up-${h.id}`} disabled={!canMoveShown(ticket, h.id, -1)} />
+              <Small label="Move down" onPress={() => go((t) => moveShown(t, h.id, 1))} testID={`ticket-down-${h.id}`} disabled={!canMoveShown(ticket, h.id, 1)} />
+              <Small label="Rename" onPress={() => { setRenaming({ id: h.id, text: h.name }); setMenu(null); }} testID={`ticket-rename-${h.id}`} />
+              <Small label="Delete heading" onPress={() => go((t) => removeLine(t, h.id))} testID={`ticket-text-remove-${h.id}`} hint="Keeps its lines, which fall into the section above" />
+            </>
+          )}
+        </View>
       ) : null}
+      {rows(list)}
+    </View>
+  );
+  const body = () => {
+    if (!hasSections(lines)) {
+      const { labor, parts } = laborAndParts(lines);
+      return (
+        <>
+          {card('Labor', labor, 'service', 'ticket-add-service')}
+          {card('Parts', parts, 'material', 'ticket-add-material')}
+        </>
+      );
+    }
+    const first = lines.findIndex((l) => l.kind === 'section');
+    const fee = lines.filter((l) => l.planFee);
+    return (
+      <>
+        {first > 0 ? <View style={styles.group}>{rows(lines.slice(0, first))}</View> : null}
+        {headings(lines).map((h) => {
+          const from = lines.indexOf(h) + 1;
+          const next = lines.findIndex((l, i) => i >= from && (l.kind === 'section' || !!l.planFee));
+          return section(h, lines.slice(from, next < 0 ? undefined : next));
+        })}
+        {fee.length > 0 ? <View style={styles.group}>{rows(fee)}</View> : null}
+      </>
+    );
+  };
+  return (
+    <>
+      {body()}
+      {editing ? <LineSheet key={editing.id} line={editing} ticket={ticket} onChange={onChange} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
 
-function TypedLine({ onAdd, prefix = 'ticket-typed' }: { onAdd: (l: { name: string; unitCents: number; kind: LineKind }) => void; prefix?: string }) {
+function AddLink({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
   const styles = useStyles();
-  const [open, setOpen] = useState(false);
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID} style={({ pressed }) => [styles.add, pressed && styles.pressed]}>
+      <Text style={styles.addText}>+ Add</Text>
+    </Pressable>
+  );
+}
+
+export function TypedLine({ onAdd, prefix = 'ticket-typed', startOpen = false, onClose }: { onAdd: (l: { name: string; unitCents: number; kind: LineKind }) => void; prefix?: string; startOpen?: boolean; onClose?: () => void }) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(startOpen);
   const [name, setName] = useState('');
   const [price, setPriceText] = useState('');
   const [kind, setKind] = useState<LineKind>('service');
@@ -331,8 +380,8 @@ function TypedLine({ onAdd, prefix = 'ticket-typed' }: { onAdd: (l: { name: stri
     <View style={styles.card} testID={prefix}>
       <Segmented
         options={[
-          { value: 'service', label: 'Service' },
-          { value: 'material', label: 'Material' },
+          { value: 'service', label: 'Labor' },
+          { value: 'material', label: 'Part' },
         ]}
         value={kind}
         onChange={setKind}
@@ -348,21 +397,10 @@ function TypedLine({ onAdd, prefix = 'ticket-typed' }: { onAdd: (l: { name: stri
           setName('');
           setPriceText('');
           setOpen(false);
+          onClose?.();
         }}
         testID={`${prefix}-add`}
       />
-    </View>
-  );
-}
-
-export function Row({ label, value, big, testID }: { label: string; value: string; big?: boolean; testID?: string }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.totalRow}>
-      <Text style={[styles.totalLabel, big && styles.big]}>{label}</Text>
-      <Text style={[styles.totalValue, big && styles.big]} testID={testID}>
-        {value}
-      </Text>
     </View>
   );
 }
@@ -384,23 +422,31 @@ const useStyles = makeStyles(() => ({
   label: { fontSize: type.body, fontWeight: '800', color: colors.text },
   error: { fontSize: type.body, fontWeight: '800', color: colors.stop },
   card: { backgroundColor: colors.card, borderRadius: rad(12), padding: sp(12), gap: sp(8) },
-  line: { gap: sp(6), paddingVertical: sp(8), borderBottomWidth: 1, borderBottomColor: colors.line },
-  lineTop: { flexDirection: 'row', gap: sp(8), alignItems: 'flex-start' },
   name: { flex: 1, fontSize: type.body, fontWeight: '800', color: colors.text },
   amount: { fontSize: type.body, fontWeight: '800', color: colors.text },
   controls: { flexDirection: 'row', alignItems: 'center', gap: sp(6), flexWrap: 'wrap' },
   qty: { minWidth: 28, textAlign: 'center', fontSize: type.value, fontWeight: '800', color: colors.text },
-  each: { fontSize: type.body, fontWeight: '800', color: colors.text },
   price: { minWidth: 90, minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, paddingHorizontal: sp(10), fontSize: type.body, fontWeight: '800', color: colors.text, backgroundColor: colors.card },
   input: { minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, paddingHorizontal: sp(14), fontSize: type.body, fontWeight: '700', color: colors.text, backgroundColor: colors.card },
   small: { minWidth: touch.min, minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: sp(10), backgroundColor: colors.card },
   smallText: { fontSize: type.body, fontWeight: '800', color: colors.text },
   pressed: { backgroundColor: colors.info },
   off: { opacity: 0.4 },
+  group: { borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.line, backgroundColor: colors.card, overflow: 'hidden' },
+  groupHead: { flexDirection: 'row', alignItems: 'center', gap: sp(8), paddingLeft: sp(14), minHeight: touch.min },
+  groupName: { flex: 1, fontSize: fs(15), fontWeight: '800', letterSpacing: 0.5, color: colors.muted },
+  add: { minHeight: touch.min, justifyContent: 'center', paddingHorizontal: sp(14) },
+  addText: { fontSize: type.body, fontWeight: '800', color: colors.selected },
+  inGroup: { paddingHorizontal: sp(14), paddingBottom: sp(10), gap: sp(6) },
+  line: { flexDirection: 'row', alignItems: 'center', gap: sp(10), minHeight: touch.min, paddingHorizontal: sp(14), paddingVertical: sp(10), borderTopWidth: 1, borderTopColor: colors.line },
+  grow: { flex: 1, gap: sp(2) },
+  bad: { color: colors.stop },
+  backdrop: { flex: 1, backgroundColor: colors.backdrop, justifyContent: 'flex-end' },
+  sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },
+  sheetBody: { padding: sp(16), paddingBottom: sp(28), gap: sp(12) },
+  sheetTitle: { fontSize: type.value, fontWeight: '800', color: colors.text },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: sp(12) },
   menu: { gap: sp(6), paddingVertical: sp(6) },
-  band: { gap: sp(6), paddingVertical: sp(10), paddingHorizontal: sp(12), borderRadius: rad(12), backgroundColor: colors.card, borderWidth: bw(1.5), borderColor: colors.border },
-  bandName: { flex: 1, fontSize: type.value, fontWeight: '800', color: colors.text },
-  chip: { fontSize: fs(13), fontWeight: '800', color: colors.muted },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between' },
   totalLabel: { fontSize: type.body, fontWeight: '700', color: colors.text },
   totalValue: { fontSize: type.body, fontWeight: '800', color: colors.text },
