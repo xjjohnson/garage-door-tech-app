@@ -2,17 +2,20 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
+import { ProductPhoto, usePhoto } from '../components/ProductPhoto';
 import { SignatureSheet } from '../components/SignaturePad';
 import { discountText } from '../lib/discounts';
 import { allEstimates, estimateName, openEstimates, signEstimate } from '../lib/estimates';
 import { invoiceStatus } from '../lib/invoices';
 import { formatJobDate, Job, jobName } from '../lib/jobs';
+import { itemPhoto, PriceBook } from '../lib/priceBook';
 import { formatMoney } from '../lib/prices';
 import { currentTotals, estimateTotals, hasPriced, isText, lineTotal, signedNow, Ticket } from '../lib/ticket';
 import { orderLines } from '../lib/ticketSections';
 import { useAttachments } from '../lib/useAttachments';
 import { useInvoices } from '../lib/useInvoices';
 import { useJobs } from '../lib/useJobs';
+import { usePriceBook } from '../lib/usePriceBook';
 import { usePriceSheet } from '../lib/usePriceSheet';
 import { makeStyles } from '../lib/makeStyles';
 import { colors, type, bw, fs, rad, sp } from '../theme';
@@ -39,6 +42,18 @@ export function inShort(t: Pick<Ticket, 'lines'>): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 }
 
+/** The photo of an option's biggest part, when Odoo has one. */
+function OptionPhoto({ ticket, book, id }: { ticket: Ticket; book: PriceBook; id: string }) {
+  const styles = useStyles();
+  const parts = ticket.lines.filter((l) => l.kind === 'material' && l.productId).sort((a, b) => lineTotal(b) - lineTotal(a));
+  const refs = parts.slice(0, 3).flatMap((l) => {
+    const item = book.items.find((i) => i.id === l.productId);
+    return item ? [itemPhoto(item, 512)] : [];
+  });
+  const uri = usePhoto(book.source, refs);
+  return uri ? <ProductPhoto uri={uri} style={styles.photo} testID={`customer-photo-${id}`} /> : null;
+}
+
 /**
  * The page to hand to the customer: their options with prices, what's in each,
  * and a button that opens the signature box. Nothing here edits the ticket, and
@@ -48,6 +63,7 @@ export function CustomerViewScreen({ job }: { job: Job }) {
   const styles = useStyles();
   const { setEstimates } = useJobs();
   const { sheet } = usePriceSheet();
+  const { book } = usePriceBook();
   const { invoices } = useInvoices();
   const attachments = useAttachments();
   const [open, setOpen] = useState<string | null>(null);
@@ -67,8 +83,11 @@ export function CustomerViewScreen({ job }: { job: Job }) {
         return (
           <View key={key} style={[styles.card, signed && styles.cardOn]} testID={`customer-option-${key}`}>
             <Pressable disabled={!many} onPress={() => setOpen(showing ? null : key)} accessibilityRole="button" accessibilityState={{ expanded: showing }} testID={`customer-option-open-${key}`} style={styles.top}>
-              <Text style={styles.name}>{o.name}</Text>
-              {!showing ? <Text style={styles.meta}>{inShort(o.ticket)}</Text> : null}
+              <OptionPhoto ticket={o.ticket} book={book} id={key} />
+              <View style={styles.topText}>
+                <Text style={styles.name}>{o.name}</Text>
+                {!showing ? <Text style={styles.meta}>{inShort(o.ticket)}</Text> : null}
+              </View>
             </Pressable>
             {showing ? (
               <View testID={`customer-lines-${key}`}>
@@ -128,7 +147,9 @@ const useStyles = makeStyles(() => ({
   body: { fontSize: type.body, fontWeight: '600', color: colors.text },
   card: { gap: sp(10), padding: sp(16), borderRadius: rad(16), borderWidth: bw(1.5), borderColor: colors.line, backgroundColor: colors.card },
   cardOn: { borderColor: colors.selected },
-  top: { gap: sp(4) },
+  top: { flexDirection: 'row', alignItems: 'center', gap: sp(14) },
+  topText: { flex: 1, gap: sp(4) },
+  photo: { width: 88, height: 88, borderRadius: rad(10) },
   name: { fontSize: fs(22), fontWeight: '800', color: colors.text },
   heading: { fontSize: fs(15), fontWeight: '800', color: colors.muted, marginTop: sp(8) },
   line: { flexDirection: 'row', gap: sp(12), paddingVertical: sp(6) },

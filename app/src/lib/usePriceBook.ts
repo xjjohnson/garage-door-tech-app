@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { OdooError } from './odoo';
-import { EMPTY_PRICE_BOOK, Favorites, fetchPriceBook, fetchSaleTaxPercent, parseFavorites, parsePriceBook, PRICE_BOOK_FAVORITES_KEY, PRICE_BOOK_STORAGE_KEY, PriceBook, techKey, toggleFavorite } from './priceBook';
+import { photoLoader } from './productPhotos';
+import { bookPhotos, EMPTY_PRICE_BOOK, Favorites, fetchPriceBook, fetchSaleTaxPercent, parseFavorites, parsePriceBook, PRICE_BOOK_FAVORITES_KEY, PRICE_BOOK_STORAGE_KEY, PriceBook, techKey, toggleFavorite } from './priceBook';
 import { importOdooProducts, OdooImport } from './prices';
 import { useOdoo } from './useOdoo';
 import { usePriceSheet } from './usePriceSheet';
@@ -64,6 +65,8 @@ export function usePriceBook(now: () => number = Date.now): PriceBookApi {
       const fresh = await fetchPriceBook(client, now());
       setBook(fresh);
       AsyncStorage.setItem(PRICE_BOOK_STORAGE_KEY, JSON.stringify(fresh)).catch(() => undefined);
+      // The small photos come after, on their own, so the prices never wait for them.
+      if (fresh.source) photoLoader(fresh.source, client).keep(bookPhotos(fresh)).catch(() => undefined);
       // One update for both: the estimate prices linked to Odoo products follow the book.
       const products = fresh.items.map((i) => ({ id: i.id, name: i.name, ...(i.code ? { code: i.code } : {}), cents: i.cents }));
       // The phone's offline estimate uses Odoo's own sales tax rate, not one typed on the phone.

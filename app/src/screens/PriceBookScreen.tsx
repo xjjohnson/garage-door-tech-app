@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
-import { Action, NavRow } from '../components/Buttons';
+import { Action } from '../components/Buttons';
+import { ProductPhoto, usePhoto } from '../components/ProductPhoto';
+import { ProductSheet } from '../components/ProductSheet';
 import { SectionTitle, Segmented } from '../components/controls';
 import { formatMoney } from '../lib/prices';
-import { categoryLevel, fetchedLabel, groupVariants, itemsByIds, PriceBookItem, searchItems, sortByName } from '../lib/priceBook';
+import { categoryLevel, fetchedLabel, groupVariants, itemPhoto, itemsByIds, PriceBook, PriceBookItem, searchItems, sortByName, tilePhotos } from '../lib/priceBook';
 import { usePriceBook } from '../lib/usePriceBook';
 import { useStock } from '../lib/useStock';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
@@ -16,10 +18,13 @@ export interface Basket {
   step: (item: PriceBookItem, by: 1 | -1) => void;
 }
 
+/** Rows drawn at first, and each time Show more is tapped. */
+const ROWS = 40;
+
 export type PriceBookTab = 'all' | 'favorites' | 'instock';
 
 /**
- * Odoo's products and prices, browsed by category with search, the tech's
+ * Odoo's products and prices with their photos, browsed by category tiles with search, the tech's
  * own favorites, what is on their truck (In stock) and what sells most. With a basket, each item has + and −
  * (for adding several to a job at once); without, the price book is for looking up. Good /
  * better / best comes from Odoo's quotation templates, not from here.
@@ -31,6 +36,7 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<PriceBookTab>(basket ? 'all' : initialTab);
   const [path, setPath] = useState<string[]>([]);
+  const [looking, setLooking] = useState<PriceBookItem | null>(null);
   // Add a service shows only services, Add a material only goods; no kind shows everything.
   const book = useMemo(() => {
     if (!kind) return fullBook;
@@ -40,7 +46,7 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
   }, [fullBook, kind]);
 
   const found = useMemo(() => searchItems(book.items, query), [book.items, query]);
-  const level = useMemo(() => categoryLevel(book.items, path), [book.items, path]);
+  const level = useMemo(() => categoryLevel(book.items, path, book.shelves), [book.items, book.shelves, path]);
   const favItems = useMemo(() => sortByName(itemsByIds(book.items, favorites)), [book.items, favorites]);
   const frequent = useMemo(() => itemsByIds(book.items, book.frequent), [book.items, book.frequent]);
   // On the tech's truck: stock items linked to an Odoo product with some on hand.
@@ -52,7 +58,8 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
   const inStock = useMemo(() => sortByName(book.items.filter((i) => onTruck.has(i.id))), [book.items, onTruck]);
   const favSet = useMemo(() => new Set(favorites), [favorites]);
 
-  const row = (i: PriceBookItem) => <ItemRow key={i.id} item={i} onTruck={onTruck.get(i.id)} favorite={favSet.has(i.id)} onToggle={() => toggle(i.id)} basket={basket} />;
+  const row = (i: PriceBookItem) => <ItemRow key={i.id} item={i} source={book.source} onTruck={onTruck.get(i.id)} favorite={favSet.has(i.id)} onToggle={() => toggle(i.id)} onOpen={() => setLooking(i)} basket={basket} />;
+  const rows = (list: PriceBookItem[], key: string) => <Rows key={key} rows={list.map(row)} />;
   const searching = query.trim().length > 0;
   const tabs = (
     <Segmented
@@ -83,7 +90,7 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
       {searching ? (
         <>
           <SectionTitle>{found.length === 1 ? '1 match' : `${found.length} matches`}</SectionTitle>
-          {found.length === 0 ? <Text style={styles.note}>Nothing matches “{query.trim()}”.</Text> : found.map(row)}
+          {found.length === 0 ? <Text style={styles.note}>Nothing matches “{query.trim()}”.</Text> : rows(found, `found:${query.trim()}`)}
         </>
       ) : (
         <>
@@ -92,13 +99,13 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
             inStock.length === 0 ? (
               <Text style={styles.note} testID="price-book-no-stock">Nothing from the price book is on your truck yet. Parts on your truck (Truck stock) show up here with how many you have.</Text>
             ) : (
-              inStock.map(row)
+              rows(inStock, 'instock')
             )
           ) : tab === 'favorites' ? (
             favItems.length === 0 ? (
               <Text style={styles.note}>Tap the star on any item to keep it here. Favorites are yours alone.</Text>
             ) : (
-              favItems.map(row)
+              rows(favItems, 'favorites')
             )
           ) : (
             <>
@@ -108,19 +115,23 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
                 </Pressable>
               ) : null}
               {path.length > 0 ? <SectionTitle>{path[path.length - 1]}</SectionTitle> : null}
-              {level.folders.map((f) => (
-                <NavRow key={f.name} label={f.name} detail={f.count === 1 ? '1 item' : `${f.count} items`} onPress={() => setPath([...path, f.name])} testID={`price-book-cat-${f.name}`} />
-              ))}
+              {level.folders.length > 0 ? (
+                <View style={styles.tiles}>
+                  {level.folders.map((f) => (
+                    <Tile key={f.name} book={book} path={[...path, f.name]} count={f.count} onPress={() => setPath([...path, f.name])} />
+                  ))}
+                </View>
+              ) : null}
               {path.length === 0 && frequent.length > 0 ? (
                 <>
                   <SectionTitle>Frequently used</SectionTitle>
-                  {frequent.map(row)}
+                  {rows(frequent, 'frequent')}
                 </>
               ) : null}
               {level.items.length > 0 ? (
                 <>
                   {path.length === 0 && level.folders.length > 0 ? <SectionTitle>Other items</SectionTitle> : null}
-                  {groupVariants(level.items).map((g, n) => ('heading' in g ? <Text key={`h-${g.heading}-${n}`} style={styles.variantHeading}>{g.heading}</Text> : row(g.item)))}
+                  <Rows key={path.join('/')} rows={groupVariants(level.items).map((g, n) => ('heading' in g ? <Text key={`h-${g.heading}-${n}`} style={styles.variantHeading}>{g.heading}</Text> : row(g.item)))} />
                 </>
               ) : null}
               {loaded && book.items.length === 0 ? (
@@ -135,23 +146,57 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
         {busy ? 'Updating from Odoo...' : fetchedLabel(book.fetchedAt, now())}. Prices, categories and descriptions are edited in Odoo.
       </Text>
       {signedIn ? <Action label={busy ? 'Updating...' : 'Update from Odoo'} onPress={refresh} disabled={busy} testID="price-book-refresh" /> : null}
+      {looking ? <ProductSheet item={looking} source={book.source} favorite={favSet.has(looking.id)} onToggle={() => toggle(looking.id)} basket={basket} onClose={() => setLooking(null)} /> : null}
     </View>
   );
 }
 
-function ItemRow({ item, onTruck, favorite, onToggle, basket }: { item: PriceBookItem; onTruck?: number; favorite: boolean; onToggle: () => void; basket?: Basket }) {
+/** A list in a card, some at a time, so a long one stays quick. */
+function Rows({ rows }: { rows: ReactNode[] }) {
+  const styles = useStyles();
+  const [shown, setShown] = useState(ROWS);
+  return (
+    <>
+      <View style={styles.list}>{rows.slice(0, shown)}</View>
+      {rows.length > shown ? <Action label={`Show more (${rows.length - shown})`} onPress={() => setShown((n) => n + ROWS)} testID="price-book-more" /> : null}
+    </>
+  );
+}
+
+/** A category: its picture from the online store, or a photo of something in it. */
+function Tile({ book, path, count, onPress }: { book: PriceBook; path: string[]; count: number; onPress: () => void }) {
+  const styles = useStyles();
+  const name = path[path.length - 1]!;
+  const refs = useMemo(() => tilePhotos(book, path), [book, path.join('/')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uri = usePhoto(book.source, refs);
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" testID={`price-book-cat-${name}`} style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
+      {uri ? <ProductPhoto uri={uri} fit="cover" style={styles.tilePhoto} testID={`price-book-cat-photo-${name}`} /> : null}
+      <View style={styles.tileText}>
+        <Text style={styles.name} numberOfLines={2}>{name}</Text>
+        <Text style={styles.meta}>{count === 1 ? '1 item' : `${count} items`}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function ItemRow({ item, source, onTruck, favorite, onToggle, onOpen, basket }: { item: PriceBookItem; source?: string; onOpen: () => void; onTruck?: number; favorite: boolean; onToggle: () => void; basket?: Basket }) {
   const styles = useStyles();
   const qty = basket?.qty(item.id) ?? 0;
   const label = item.variant ?? item.name;
+  const uri = usePhoto(source, [itemPhoto(item)]);
   return (
     <View style={styles.item} testID={`price-book-item-${item.id}`}>
-      <View style={styles.grow}>
-        {item.variant && item.baseName ? <Text style={styles.meta}>{item.baseName}</Text> : null}
-        <Text style={styles.name}>{label}</Text>
-        <Text style={styles.meta} numberOfLines={2}>
-          {[basket ? formatMoney(item.cents) : item.kind === 'service' ? 'Service' : 'Material', onTruck ? `${onTruck} on truck` : '', item.code, item.description].filter(Boolean).join(' · ')}
-        </Text>
-      </View>
+      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint="Opens its page" testID={`price-book-open-${item.id}`} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
+        {uri ? <ProductPhoto uri={uri} style={styles.photo} testID={`price-book-photo-${item.id}`} /> : null}
+        <View style={styles.grow}>
+          {item.variant && item.baseName ? <Text style={styles.meta}>{item.baseName}</Text> : null}
+          <Text style={styles.name}>{label}</Text>
+          <Text style={styles.meta} numberOfLines={2}>
+            {[basket ? formatMoney(item.cents) : item.kind === 'service' ? 'Service' : 'Material', onTruck ? `${onTruck} on truck` : '', item.code, item.description].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+      </Pressable>
       {basket ? (
         <>
           {qty > 0 ? (
@@ -195,12 +240,19 @@ const useStyles = makeStyles(() => ({
   grow: { flex: 1, gap: sp(2) },
   note: { fontSize: fs(16), color: colors.muted, lineHeight: fs(22) },
   meta: { fontSize: fs(15), fontWeight: '600', color: colors.muted },
-  variantHeading: { fontSize: fs(16), fontWeight: '800', color: colors.text, marginTop: sp(8) },
+  variantHeading: { fontSize: fs(16), fontWeight: '800', color: colors.text, paddingHorizontal: sp(12), paddingTop: sp(12) },
   error: { fontSize: type.body, fontWeight: '800', color: colors.stop },
   input: { minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, paddingHorizontal: sp(14), fontSize: type.body, fontWeight: '700', color: colors.text, backgroundColor: colors.card },
   up: { minHeight: touch.min, justifyContent: 'center' },
   upText: { fontSize: type.body, fontWeight: '800', color: colors.text },
-  item: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: sp(10), paddingVertical: sp(10), borderBottomWidth: 1, borderBottomColor: colors.line },
+  list: { borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.line, backgroundColor: colors.card, overflow: 'hidden' },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: sp(12) },
+  tile: { width: '48.5%', borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.line, backgroundColor: colors.card, overflow: 'hidden' },
+  tilePhoto: { width: '100%', aspectRatio: 1.65 },
+  tileText: { padding: sp(12), gap: sp(2), minHeight: touch.min, justifyContent: 'center' },
+  photo: { width: 64, height: 64, borderRadius: rad(8) },
+  open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: sp(12), minHeight: touch.min },
+  item: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: sp(8), paddingHorizontal: sp(12), paddingVertical: sp(10), borderBottomWidth: 1, borderBottomColor: colors.line },
   name: { fontSize: type.body, fontWeight: '800', color: colors.text },
   price: { fontSize: type.body, fontWeight: '800', color: colors.text },
   step: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center', borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card },

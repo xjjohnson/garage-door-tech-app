@@ -92,7 +92,7 @@ export async function photoUri(client: Client, f: Pick<OdooFile, 'id' | 'name'>)
     const dir = new fs.Directory(fs.Paths.cache, 'odoo-photos');
     if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
     const file = new fs.File(dir, `${f.id}.${ext}`);
-    file.write(data, { encoding: 'base64' });
+    await file.write(data, { encoding: 'base64' });
     return file.uri;
   } catch {
     return `data:${mime};base64,${data}`;
