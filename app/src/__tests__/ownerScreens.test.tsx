@@ -1,13 +1,15 @@
 import { act, render, screen, waitFor } from '@testing-library/react-native';
-import { OwnerOnly } from '../components/OwnerOnly';
+import { OwnerOnly, SLOW_MS } from '../components/OwnerOnly';
 import { setRolePreview } from '../lib/devFlags';
 import { ToolsScreen } from '../screens/ToolsScreen';
 import { Text } from 'react-native';
 
 let held: string[] = [];
+let hang = false;
 const mockClient = {
   session: { kind: 'oca', uid: 5, name: 'Sam' },
   call: async (model: string, method: string, args: unknown[] = []) => {
+    if (hang) return new Promise(() => undefined);
     if (`${model}.${method}` === 'res.users.has_group') return held.includes(args[1] as string);
     return [];
   },
@@ -23,10 +25,34 @@ jest.mock('../lib/useStats', () => ({ useStats: () => ({ stats: { openJobs: 0, o
 
 beforeEach(() => {
   held = [];
+  hang = false;
   setRolePreview(null);
 });
 
 describe('owner-only screens', () => {
+  it('says so when Odoo does not answer, instead of checking for good', async () => {
+    jest.useFakeTimers();
+    try {
+      hang = true;
+      await render(<OwnerOnly what="Management"><Text>secret</Text></OwnerOnly>);
+      expect(screen.queryByTestId('owner-only-slow')).toBeNull();
+      await act(async () => {
+        jest.advanceTimersByTime(SLOW_MS + 100);
+      });
+      expect(screen.getByTestId('owner-only-slow')).toBeTruthy();
+      expect(screen.queryByText('secret')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps Your business from a tech', async () => {
+    held = ['stock.group_stock_manager'];
+    await render(<OwnerOnly what="Your business"><Text>business form</Text></OwnerOnly>);
+    await waitFor(() => expect(screen.getByTestId('owner-only')).toBeTruthy());
+    expect(screen.queryByText('business form')).toBeNull();
+  });
+
   it('shows an owner page to the owner and a note to a tech', async () => {
     held = ['base.group_system'];
     await render(<OwnerOnly what="Management"><Text>secret</Text></OwnerOnly>);
