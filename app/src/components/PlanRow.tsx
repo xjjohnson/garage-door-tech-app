@@ -29,9 +29,9 @@ export const toTicketPlan = (p: MaintenancePlan): TicketPlan => ({
  * signing the estimate covers it, and Odoo gets the plan and its repeating
  * visits when they accept. A customer who is already on a plan sees that.
  */
-export function PlanRow({ plan, plans, locked, active, error, done, onChange, onRetry }: { plan?: TicketPlan; plans: MaintenancePlan[]; locked: boolean; active?: ActivePlan; error?: string; done: boolean; onChange: (p: TicketPlan | undefined) => void; onRetry: () => void }) {
+export function PlanRow({ plan, plans, locked, active, error, done, onChange, onRetry, startOpen = false, onClose }: { plan?: TicketPlan; plans: MaintenancePlan[]; locked: boolean; active?: ActivePlan; error?: string; done: boolean; onChange: (p: TicketPlan | undefined) => void; onRetry: () => void; /** Opened from its own button, so the plans show at once. */ startOpen?: boolean; onClose?: () => void }) {
   const styles = useStyles();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   if (!plan && (locked || plans.length === 0) && !active) return null;
   return (
     <View style={styles.box} testID="ticket-plan">
@@ -68,11 +68,11 @@ export function PlanRow({ plan, plans, locked, active, error, done, onChange, on
           <Action label={plan ? 'Change the plan' : 'Add a plan'} onPress={() => setOpen(true)} testID="ticket-plan-open" />
         ) : (
           <>
-            <Action label="None" primary={!plan} onPress={() => { onChange(undefined); setOpen(false); }} testID="ticket-plan-none" />
+            <Action label="None" primary={!plan} onPress={() => { onChange(undefined); setOpen(false); onClose?.(); }} testID="ticket-plan-none" />
             {plans.map((p) => (
-              <Action key={p.id} label={`${p.name} · ${planSummary(p)}`} primary={plan?.id === p.id} onPress={() => { onChange(toTicketPlan(p)); setOpen(false); }} testID={`ticket-plan-pick-${p.id}`} />
+              <Action key={p.id} label={`${p.name} · ${planSummary(p)}`} primary={plan?.id === p.id} onPress={() => { onChange(toTicketPlan(p)); setOpen(false); onClose?.(); }} testID={`ticket-plan-pick-${p.id}`} />
             ))}
-            <Action label="Cancel" onPress={() => setOpen(false)} testID="ticket-plan-cancel" />
+            <Action label="Cancel" onPress={() => { setOpen(false); onClose?.(); }} testID="ticket-plan-cancel" />
           </>
         )
       ) : null}

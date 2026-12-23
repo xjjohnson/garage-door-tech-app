@@ -1,16 +1,17 @@
-import { CustomerRef, Deposits, Row, TERMS_OPTIONS, TicketList } from './TicketParts';
+import { CustomerRef, Deposits, TERMS_OPTIONS, TextForm, TicketList, TruckNote, TypedLine } from './TicketParts';
 import { DocTermLine } from '../components/DocTermLine';
 import { ShareLinks } from '../components/ShareLinks';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { LayoutChangeEvent, View } from 'react-native';
 import { Text } from '../components/AppText';
-import { Action, NavRow } from '../components/Buttons';
+import { Action, NavRow, Pill } from '../components/Buttons';
+import { Dock, usePageScroll } from '../components/Page';
 import { EstimatesPanel } from '../components/EstimatesPanel';
-import { ChipRow, SectionTitle } from '../components/controls';
+import { ChipRow } from '../components/controls';
 import { useInvoiceOdoo, usePartner, useSalesOdoo } from '../components/OdooSales';
 import { invoiceLabel, invoiceNo, invoiceStatus, newId } from '../lib/invoices';
-import { awaitingPick, cancelDeclined, EstimateSet, markSignatureSent, openEstimates, pickEstimate, signEstimate } from '../lib/estimates';
+import { awaitingPick, cancelDeclined, EstimateSet, addEstimate, markSignatureSent, openEstimates, pickEstimate } from '../lib/estimates';
 import { sendOrderSignature } from '../lib/odooSales';
 import { signaturePng } from '../lib/signaturePng';
 import { useAttachments } from '../lib/useAttachments';
@@ -18,7 +19,7 @@ import { acceptedLabel, Job, jobName } from '../lib/jobs';
 import { log } from '../lib/log';
 import { OdooError } from '../lib/odoo';
 import { formatMoney } from '../lib/prices';
-import { hasPriced, isText, confirmTicket, currentTotals, EMPTY_TICKET, estimateTotals, linesKey, syncTicket, Ticket, ticketOption, ticketParts, ticketRef, Deposit, depositsKey, unaccountedParts, setDiscount, setTerms, signaturePending, signedNow, setPlan, planKey, planDone } from '../lib/ticket';
+import { addText, addTyped, depositTotal, hasPriced, isText, newLineId, TicketLine, confirmTicket, currentTotals, EMPTY_TICKET, estimateTotals, linesKey, syncTicket, Ticket, ticketOption, ticketParts, ticketRef, Deposit, depositsKey, unaccountedParts, setDiscount, setTerms, signaturePending, signedNow, setPlan, planKey, planDone } from '../lib/ticket';
 import { activePlanFor, PlanProgress, PlanSetupError, setUpPlan } from '../lib/planSetup';
 import { useMaintenancePlans } from '../lib/useMaintenancePlans';
 import { NO_VENDOR_MESSAGE, orderPartForJob } from '../lib/odooPurchasing';
@@ -26,6 +27,7 @@ import { useCustomerType } from '../lib/useCustomerType';
 import { plansForType } from '../lib/maintenancePlans';
 import { PlanRow } from '../components/PlanRow';
 import { useJobCustomer } from './JobAddressScreen';
+import { groupIntoLaborAndParts, hasSections } from '../lib/ticketSections';
 import { discountKey, discountText, presetsFor } from '../lib/discounts';
 import type { ActivePlan } from '../lib/planSetup';
 import { DiscountPanel } from '../components/DiscountPanel';
@@ -38,6 +40,9 @@ import { colors, type, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
 const message = (e: unknown) => (e instanceof OdooError || e instanceof Error ? e.message : "Couldn't reach Odoo. Try again.");
+
+/** The extras under the lines; one is open at a time. */
+type Panel = 'discount' | 'plan' | 'deposit' | 'note' | 'section' | 'typed' | 'send' | 'more';
 
 /** Wait this long after the last change before asking Odoo for totals. */
 const SYNC_DELAY_MS = 1500;
@@ -78,6 +83,9 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
   const [emailTo, setEmailTo] = useState<{ pid: number; email: string } | null>(null);
   const [emailed, setEmailed] = useState<EmailResult | null>(null);
   const [emailing, setEmailing] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const scrollTo = usePageScroll();
+  const shownPanel = useRef<Panel | null>(null);
   const run = useRef(0);
   const attachments = useAttachments();
   const [noSignField, setNoSignField] = useState(false);
@@ -393,21 +401,42 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
     }
   };
 
+  /** What the truck says about a part. Nothing once the invoice is made (its parts came off the truck then) or for a typed line. */
+  const truck = (l: TicketLine): TruckNote | undefined => {
+    if (invoice || l.kind !== 'material' || !l.productId) return undefined;
+    if (ticket.bought?.includes(l.id)) return { text: 'bought for this job' };
+    const missing = missingParts.find((p) => p.lineId === l.id);
+    if (missing) return missing.why === 'ordered' ? { text: 'ordered, not in yet', bad: true } : { text: 'not on truck', bad: true };
+    const have = stock.items.find((i) => i.odooId === l.productId)?.onHand ?? 0;
+    return have >= l.qty ? { text: 'on truck' } : { text: have > 0 ? `only ${have} on truck` : 'none left on truck', bad: true };
+  };
+  // An opened extra can be below the fold: bring it up once, when it appears.
+  const showPanel = (e: LayoutChangeEvent) => {
+    if (panel && shownPanel.current !== panel) scrollTo(e.nativeEvent.layout.y - 100);
+    shownPanel.current = panel;
+  };
+  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  const close = () => setPanel(null);
+  const priced = hasPriced(ticket);
+  const taken = depositTotal(ticket);
+  const planLabel = ticket.plan ? `${ticket.plan.name}${planDone(ticket) ? ' ✓' : ''}` : active ? `On ${active.name}` : '+ Plan';
+  const address = ticket.shipTo?.address || job.address;
+
   return (
     <View style={styles.stack} testID="ticket">
-      <Text style={styles.for}>
-        {jobName(job)}
-        {job.customer && (ticket.shipTo?.address || job.address) ? `, ${ticket.shipTo?.address || job.address}` : ''}
-      </Text>
+      <View>
+        <View style={styles.forRow}>
+          <Text style={styles.for}>{jobName(job)}</Text>
+          <Text style={styles.state} testID="ticket-state">{invoice ? 'Invoiced' : approved ? 'Approved' : signedNow(ticket) ? 'Signed' : ticket.estimateAt ? 'Estimate' : 'Draft'}</Text>
+        </View>
+        {job.customer && address ? <Text style={styles.meta}>{address}</Text> : null}
+      </View>
       {invoice ? (
         <NavRow label={`${invoiceLabel(invoice)} made`} detail="Changes to the ticket now don't change the invoice" href={{ pathname: '/invoice/[id]', params: { id: invoice.id } }} testID="ticket-invoice" />
       ) : null}
 
       {signError ? <Action label="Signature not saved in Odoo yet. Tap to retry" onPress={() => setSignRetry((n) => n + 1)} testID="sign-retry" /> : null}
-      <EstimatesPanel set={estimateSet} taxPercent={sheet.taxPercent} locked={!!invoice} onChange={(fn) => setEstimates(job.id, fn)} now={now} customer={job.customer} onSign={(id, s) => {
-        const saved = attachments.sign({ for: 'quote', refId: `${job.id}#${id ?? 'estimate'}`, ...s });
-        setEstimates(job.id, (set) => signEstimate(set, id, { id: saved.id, by: saved.name, at: saved.at }));
-      }} />
+      <EstimatesPanel set={estimateSet} taxPercent={sheet.taxPercent} locked={!!invoice} onChange={(fn) => setEstimates(job.id, fn)} now={now} />
 
       {approved ? (
         <View style={styles.refBox} testID="ticket-approved">
@@ -416,132 +445,21 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
           <Action label={reopening ? 'Working...' : 'Put back to draft'} disabled={reopening} onPress={backToDraft} testID="ticket-back-to-draft" />
         </View>
       ) : null}
-      <TicketList
-        ticket={ticket}
-        frozen={frozen}
-        jobId={job.id}
-        now={now}
-        onChange={(fn) => setTicket(job.id, fn)}
-      />
-      <PlanRow
-        plan={ticket.plan}
-        plans={plans}
-        locked={frozen}
-        active={active}
-        done={planDone(ticket)}
-        error={ticket.plan?.setUpError}
-        onChange={(p) => setTicket(job.id, (t) => setPlan(t, p))}
-        onRetry={() => setTicket(job.id, (t) => (t.plan ? { ...t, plan: { ...t.plan, setUpError: undefined } } : t))}
-      />
-
-      {!frozen && ticket.lines.length > 0 ? <DiscountPanel discount={ticket.discount} presets={presetsFor(business.discounts)} onChange={(d) => setTicket(job.id, (t) => setDiscount(t, d))} /> : null}
-
-      {!frozen && ticket.lines.length > 0 ? (
-        <View style={styles.card} testID="ticket-terms">
-          <Text style={styles.termsTitle}>Terms &amp; Conditions</Text>
-          <Text style={styles.meta}>Off keeps the terms area empty on the quote and invoice. On adds your company terms.</Text>
-          <ChipRow options={TERMS_OPTIONS} value={ticket.terms ? 'on' : 'off'} onChange={(v) => setTicket(job.id, (t) => setTerms(t, v === 'on'))} testID="ticket-terms-chips" />
-        </View>
-      ) : null}
-
-      <View style={styles.card} testID="ticket-totals">
-        <Row label={ticket.discount ? 'Subtotal (after discount)' : 'Subtotal'} value={formatMoney(shown.untaxed)} />
-        {ticket.discount ? <Row label="Discount" value={discountText(ticket.discount)} testID="ticket-discount-row" /> : null}
-        <Row label={odooTotals ? 'Tax (Odoo)' : 'Tax (estimate, parts only)'} value={formatMoney(shown.tax)} />
-        <Row label="Total" value={formatMoney(shown.total)} big testID="ticket-total" />
-        <Text style={styles.meta} testID="ticket-totals-source">
-          {ticket.lines.length === 0
-            ? 'Add what you did and used. Odoo works out the tax.'
-            : odooTotals
-              ? `Odoo's numbers, from quotation ${ticket.order?.name ?? ''}. Tax and discounts are set in Odoo.`
-              : syncing
-                ? 'Asking Odoo for the tax and total...'
-                : client
-                  ? "Not checked with Odoo yet."
-                  : 'Estimate on the phone. Sign in to Odoo for its tax and total.'}
-        </Text>
-      </View>
-      {error ? (
-        <>
-          <Text style={styles.error} testID="ticket-error">
-            {error}
-          </Text>
-          <Action label="Try Odoo again" onPress={() => sync()} testID="ticket-sync-retry" />
-        </>
-      ) : null}
-
-      {!invoice ? <CustomerRef value={ticket.ref ?? ''} placeholder="Optional" onChange={(ref) => setTicket(job.id, (t) => ({ ...t, ref }))} /> : null}
-
-      {!invoice ? (
-        <Deposits
-          business={business}
-          note={`Deposit, ${jobName(job)}`}
-          saved={
-            !depositsUnsaved && ticket.order
-              ? `Saved on quotation ${ticket.order.name} in Odoo; it becomes a payment on the invoice.`
-              : client
-                ? 'Saving it on the quotation in Odoo...'
-                : 'Kept on the phone until you sign in to Odoo; it becomes a payment on the invoice.'
-          }
-          deposits={ticket.deposits ?? []}
-          total={shown.total}
-          onAdd={(d) => setTicket(job.id, (t) => ({ ...t, deposits: [...(t.deposits ?? []), { ...d, id: newId('d', now()), at: now() }] }))}
-          onRemove={(id) => setTicket(job.id, (t) => ({ ...t, deposits: (t.deposits ?? []).filter((d) => d.id !== id) }))}
-        />
-      ) : null}
-
-      {!invoice ? (
-        <View style={styles.refBox} testID="ticket-estimate-box">
-          <Action label={ticket.estimateAt ? 'Save the estimate again' : 'Save as estimate'} disabled={making || syncing || !hasPriced(ticket)} onPress={saveEstimate} testID="ticket-save-estimate" />
-          {estimateNote ? (
-            <Text style={styles.meta} testID="ticket-estimate-note">
-              {estimateNote}
-            </Text>
-          ) : ticket.estimateAt ? (
-            <Text style={styles.meta} testID="ticket-estimate-note">
-              Saved as an estimate{ticket.order ? ` (quotation ${ticket.order.name} in Odoo)` : ''}. Create invoice makes it the invoice.
-            </Text>
-          ) : null}
-          {ticket.estimateAt && ticket.order && client ? (
-            emailTo ? (
-              <>
-                <Text style={styles.meta}>
-                  Email {emailTo.email} Odoo's quotation {ticket.order.name}?
-                </Text>
-                <Action label={`Send to ${emailTo.email}`} primary onPress={sendEmail} testID="ticket-estimate-email-send" />
-                <Action label="Cancel" onPress={() => setEmailTo(null)} testID="ticket-estimate-email-cancel" />
-              </>
-            ) : (
-              <Action label={emailing ? 'Working...' : 'Email the estimate'} disabled={emailing} onPress={askEmail} testID="ticket-estimate-email" />
-            )
-          ) : null}
-          {ticket.estimateAt && ticket.order ? <ShareLinks model="sale.order" id={ticket.order.id} kind="quote" testID="ticket-quote" /> : null}
-          {ticket.estimateAt && ticket.order ? <DocTermLine model="sale.order" id={ticket.order.id} kind="quote" testID="ticket-quote-term" /> : null}
-          {emailed ? (
-            <Text style={emailed.state === 'failed' ? styles.error : styles.meta} testID="ticket-estimate-emailed">
-              {emailedText(emailed)}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
+      <TicketList ticket={ticket} frozen={frozen} jobId={job.id} now={now} truck={truck} onChange={(fn) => setTicket(job.id, fn)} />
 
       {!invoice && missingParts.length > 0 ? (
-        <View style={styles.refBox} testID="ticket-parts-missing">
-          <Text style={styles.error}>
-            Before the invoice, account for {missingParts.length === 1 ? 'this part' : 'these parts'} in Parts used:
-          </Text>
+        <View style={styles.card} testID="ticket-parts-missing">
+          <Text style={styles.label}>Before the invoice, sort out {missingParts.length === 1 ? 'this part' : 'these parts'}:</Text>
           {missingParts.map((p) => (
             <View key={p.lineId} style={styles.refBox}>
-              <Text style={styles.label}>
-                {p.qty} x {p.name}: {p.why === 'ordered' ? "ordered, not in yet. Tap Got it on the order when it's in." : 'not on the truck.'}
+              <Text style={styles.meta}>
+                {p.qty} × {p.name}: {p.why === 'ordered' ? "ordered, not in yet. Tap Got it on the order when it's in." : 'not on the truck.'}
               </Text>
- {p.why === 'not-on-truck' && client && ticket.order && ticket.lines.find((l) => l.id === p.lineId)?.productId ? (
-                <Action
-                  label={ordering === p.lineId ? 'Ordering...' : 'Order it for this job'}
-                  disabled={ordering !== null}
-                  onPress={() => orderForJob(p)}
-                  testID={`ticket-part-order-${p.lineId}`}
-                />
+              {p.why === 'not-on-truck' ? (
+                <View style={styles.pills}>
+                  {client && ticket.order && ticket.lines.find((l) => l.id === p.lineId)?.productId ? <Pill label={ordering === p.lineId ? 'Ordering...' : 'Order it'} onPress={() => ordering === null && orderForJob(p)} testID={`ticket-part-order-${p.lineId}`} /> : null}
+                  <Pill label="Bought it for this job" onPress={() => setTicket(job.id, (t) => ({ ...t, bought: [...(t.bought ?? []), p.lineId] }))} testID={`ticket-part-bought-${p.lineId}`} />
+                </View>
               ) : null}
               {needVendor === p.lineId ? (
                 <>
@@ -555,32 +473,188 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
                   />
                 </>
               ) : null}
-              {p.why === 'not-on-truck' ? (
-                <Action label="Bought it for this job" onPress={() => setTicket(job.id, (t) => ({ ...t, bought: [...(t.bought ?? []), p.lineId] }))} testID={`ticket-part-bought-${p.lineId}`} />
-              ) : null}
             </View>
           ))}
           {orderMsg ? <Text style={styles.meta} testID="ticket-part-order-msg">{orderMsg}</Text> : null}
-          <Action label="Parts used on the job" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} testID="ticket-parts-open-job" />
+          <View style={styles.pills}>
+            <Pill label="Open Parts used on the job" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} testID="ticket-parts-open-job" />
+          </View>
         </View>
       ) : null}
-      {!invoice ? <Action label={making ? 'Creating the invoice...' : 'Create invoice'} primary disabled={making || !hasPriced(ticket) || syncing || missingParts.length > 0} onPress={makeInvoice} testID="ticket-make-invoice" /> : null}
 
-      <SectionTitle>Optional</SectionTitle>
-      <NavRow
-        label="Templates"
-        detail={job.accepted ? `${acceptedLabel(job.accepted)} picked` : 'Options from your Odoo quotation templates, if you want them'}
-        href={{ pathname: '/quote/[id]', params: { id: job.id } }}
-        testID="ticket-estimate"
-      />
+      <View style={styles.pills} testID="ticket-extras">
+        {!frozen && ticket.lines.length > 0 ? <Pill label={ticket.discount ? discountText(ticket.discount) : '+ Discount'} on={panel === 'discount' || !!ticket.discount} onPress={() => toggle('discount')} testID="ticket-extra-discount" /> : null}
+        {ticket.plan || active || (!frozen && plans.length > 0) ? <Pill label={planLabel} on={panel === 'plan' || !!ticket.plan} onPress={() => toggle('plan')} testID="ticket-extra-plan" /> : null}
+        {!invoice ? <Pill label={taken > 0 ? '+ Another deposit' : '+ Deposit'} on={panel === 'deposit'} onPress={() => toggle('deposit')} testID="ticket-deposit" /> : null}
+        {!frozen ? <Pill label="+ Note" on={panel === 'note'} onPress={() => toggle('note')} testID="ticket-add-note" /> : null}
+        {!invoice && ticket.lines.length > 0 ? <Pill label="+ Option" hint="Starts another estimate beside this one, for the customer to choose from" onPress={() => { close(); setEstimateNote(null); setEmailTo(null); setEmailed(null); setEstimates(job.id, (set) => addEstimate(set, { lines: [] }, () => newLineId(now()))); }} testID="estimate-add" /> : null}
+        <Pill label="More" on={panel === 'more'} onPress={() => toggle('more')} testID="ticket-extra-more" />
+      </View>
+
+      <View style={styles.panels} onLayout={showPanel} testID="ticket-panels">
+        {panel === 'discount' && !frozen ? <DiscountPanel startOpen onClose={close} discount={ticket.discount} presets={presetsFor(business.discounts)} onChange={(d) => setTicket(job.id, (t) => setDiscount(t, d))} /> : null}
+        {panel === 'plan' || ticket.plan?.setUpError ? (
+          <PlanRow
+            startOpen={panel === 'plan'}
+            onClose={close}
+            plan={ticket.plan}
+            plans={plans}
+            locked={frozen}
+            active={active}
+            done={planDone(ticket)}
+            error={ticket.plan?.setUpError}
+            onChange={(p) => setTicket(job.id, (t) => setPlan(t, p))}
+            onRetry={() => setTicket(job.id, (t) => (t.plan ? { ...t, plan: { ...t.plan, setUpError: undefined } } : t))}
+          />
+        ) : null}
+        {!invoice && (panel === 'deposit' || !!ticket.deposits?.length) ? (
+          <Deposits
+            business={business}
+            note={`Deposit, ${jobName(job)}`}
+            saved={
+              !depositsUnsaved && ticket.order
+                ? `Saved on quotation ${ticket.order.name} in Odoo; it becomes a payment on the invoice.`
+                : client
+                  ? 'Saving it on the quotation in Odoo...'
+                  : 'Kept on the phone until you sign in to Odoo; it becomes a payment on the invoice.'
+            }
+            deposits={ticket.deposits ?? []}
+            total={shown.total}
+            open={panel === 'deposit'}
+            setOpen={(o) => setPanel(o ? 'deposit' : null)}
+            onAdd={(d) => setTicket(job.id, (t) => ({ ...t, deposits: [...(t.deposits ?? []), { ...d, id: newId('d', now()), at: now() }] }))}
+            onRemove={(id) => setTicket(job.id, (t) => ({ ...t, deposits: (t.deposits ?? []).filter((d) => d.id !== id) }))}
+          />
+        ) : null}
+
+        {(panel === 'note' || panel === 'section') && !frozen ? <TextForm key={panel} kind={panel} onAdd={(text) => setTicket(job.id, (t) => addText(t, panel, text, newLineId(now())))} onClose={close} /> : null}
+        {panel === 'typed' && !frozen ? <TypedLine startOpen onClose={close} onAdd={(l) => setTicket(job.id, (t) => addTyped(t, l, newLineId(now())))} /> : null}
+        {panel === 'more' ? (
+          <View style={styles.card} testID="ticket-more-panel">
+            {!frozen ? (
+              <>
+                <Action label="Type a line by hand" onPress={() => setPanel('typed')} testID="ticket-typed-open" />
+                <Action label="Add a section heading" onPress={() => setPanel('section')} testID="ticket-add-section" />
+                {!hasSections(ticket.lines) && ticket.lines.some((l) => !isText(l) && !l.planFee) ? <Action label="Put Labor and Parts headings on the quote" onPress={() => { setTicket(job.id, (t) => groupIntoLaborAndParts(t, () => newLineId(now(), Math.random))); close(); }} testID="ticket-group" /> : null}
+              </>
+            ) : null}
+            {!frozen && ticket.lines.length > 0 ? (
+              <View style={styles.refBox} testID="ticket-terms">
+                <Text style={styles.label}>Terms &amp; Conditions</Text>
+                <Text style={styles.meta}>On adds your company terms to the quote and invoice.</Text>
+                <ChipRow options={TERMS_OPTIONS} value={ticket.terms ? 'on' : 'off'} onChange={(v) => setTicket(job.id, (t) => setTerms(t, v === 'on'))} testID="ticket-terms-chips" />
+              </View>
+            ) : null}
+            {!invoice ? <CustomerRef value={ticket.ref ?? ''} placeholder="Optional" onChange={(ref) => setTicket(job.id, (t) => ({ ...t, ref }))} /> : null}
+            <NavRow
+              label="Templates"
+              detail={job.accepted ? `${acceptedLabel(job.accepted)} picked` : 'Options from your Odoo quotation templates, if you want them'}
+              href={{ pathname: '/quote/[id]', params: { id: job.id } }}
+              testID="ticket-estimate"
+            />
+          </View>
+        ) : null}
+        {!invoice && panel === 'send' ? (
+          <View style={styles.refBox} testID="ticket-estimate-box">
+            <Action label={ticket.estimateAt ? 'Save the estimate again' : 'Save as estimate'} disabled={making || syncing || !hasPriced(ticket)} onPress={saveEstimate} testID="ticket-save-estimate" />
+            {estimateNote ? (
+              <Text style={styles.meta} testID="ticket-estimate-note">
+                {estimateNote}
+              </Text>
+            ) : ticket.estimateAt ? (
+              <Text style={styles.meta} testID="ticket-estimate-note">
+                Saved as an estimate{ticket.order ? ` (quotation ${ticket.order.name} in Odoo)` : ''}. Create invoice makes it the invoice.
+              </Text>
+            ) : null}
+            {ticket.estimateAt && ticket.order && client ? (
+              emailTo ? (
+                <>
+                  <Text style={styles.meta}>
+                    Email {emailTo.email} Odoo's quotation {ticket.order.name}?
+                  </Text>
+                  <Action label={`Send to ${emailTo.email}`} primary onPress={sendEmail} testID="ticket-estimate-email-send" />
+                  <Action label="Cancel" onPress={() => setEmailTo(null)} testID="ticket-estimate-email-cancel" />
+                </>
+              ) : (
+                <Action label={emailing ? 'Working...' : 'Email the estimate'} disabled={emailing} onPress={askEmail} testID="ticket-estimate-email" />
+              )
+            ) : null}
+            {ticket.estimateAt && ticket.order ? <ShareLinks model="sale.order" id={ticket.order.id} kind="quote" testID="ticket-quote" /> : null}
+            {ticket.estimateAt && ticket.order ? <DocTermLine model="sale.order" id={ticket.order.id} kind="quote" testID="ticket-quote-term" /> : null}
+            {emailed ? (
+              <Text style={emailed.state === 'failed' ? styles.error : styles.meta} testID="ticket-estimate-emailed">
+                {emailedText(emailed)}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {!invoice ? (
+        <View style={styles.pair}>
+          <Action label="Show the customer" grow disabled={!priced} onPress={() => { close(); router.push({ pathname: '/ticket-show/[id]', params: { id: job.id } }); }} testID="ticket-show" />
+          <Action label="Send estimate" grow disabled={!priced} onPress={() => toggle('send')} testID="ticket-send" />
+        </View>
+      ) : null}
+      <View testID="ticket-totals">
+        {ticket.lines.length > 0 ? (
+          <Text style={styles.meta} testID="ticket-breakdown">
+            Before tax {formatMoney(shown.untaxed)}
+            {ticket.discount ? ` (${discountText(ticket.discount)})` : ''} · Tax {formatMoney(shown.tax)}
+          </Text>
+        ) : null}
+        <Text style={styles.meta} testID="ticket-totals-source">
+          {ticket.lines.length === 0
+            ? 'Add what you did and used. Odoo works out the tax.'
+            : odooTotals
+              ? `Tax and total from Odoo, quotation ${ticket.order?.name ?? ''}.`
+              : syncing
+                ? 'Asking Odoo for the tax and total...'
+                : client
+                  ? 'Not checked with Odoo yet.'
+                  : 'Estimate on the phone. Sign in to Odoo for its tax and total.'}
+        </Text>
+      </View>
+
+      <Dock>
+        {error ? (
+          <>
+            <Text style={styles.error} testID="ticket-error">
+              {error}
+            </Text>
+            <Action label="Try Odoo again" onPress={() => sync()} testID="ticket-sync-retry" />
+          </>
+        ) : null}
+        {!invoice && missingParts.length > 0 ? (
+          <Text style={styles.error} testID="ticket-dock-parts">
+            {missingParts.length === 1 ? '1 part' : `${missingParts.length} parts`} to sort out first
+          </Text>
+        ) : null}
+        <View style={styles.bar}>
+          <View style={styles.barTotal}>
+            <Text style={styles.meta}>{odooTotals || ticket.lines.length === 0 ? 'Total with tax' : 'Total, estimated tax'}</Text>
+            <Text style={styles.total} testID="ticket-total" numberOfLines={1} adjustsFontSizeToFit>
+              {formatMoney(shown.total)}
+            </Text>
+          </View>
+          {!invoice ? <Action label={making ? 'Creating...' : 'Create invoice'} primary disabled={making || !priced || syncing || missingParts.length > 0} onPress={makeInvoice} testID="ticket-make-invoice" /> : null}
+        </View>
+      </Dock>
     </View>
   );
 }
 
 const useStyles = makeStyles(() => ({
   stack: { gap: sp(12) },
-  termsTitle: { fontSize: type.body, fontWeight: '800', color: colors.text },
-  for: { fontSize: fs(22), fontWeight: '800', color: colors.text },
+  forRow: { flexDirection: 'row', alignItems: 'center', gap: sp(10) },
+  state: { fontSize: fs(14), fontWeight: '800', color: colors.text, backgroundColor: colors.info, paddingHorizontal: sp(10), paddingVertical: sp(3), borderRadius: 999, overflow: 'hidden' },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: sp(8) },
+  panels: { gap: sp(12) },
+  pair: { flexDirection: 'row', gap: sp(8) },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: sp(12) },
+  barTotal: { flex: 1 },
+  total: { fontSize: fs(28), fontWeight: '800', color: colors.text },
+  for: { flex: 1, fontSize: fs(22), fontWeight: '800', color: colors.text },
   meta: { fontSize: fs(15), fontWeight: '600', color: colors.muted },
   refBox: { gap: sp(6) },
   label: { fontSize: type.body, fontWeight: '800', color: colors.text },

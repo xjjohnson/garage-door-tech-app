@@ -319,12 +319,12 @@ export function estimateTotals(t: Ticket, taxPercent: string): { untaxed: number
 
 /**
  * Adds a price-book item at the end of a section (`at`, see ticketSections.ts; default the last one). The same
- * product again in the same section just adds one to its count; in another section it is its own line.
+ * product again in the same section just adds to its count; in another section it is its own line.
  */
-export function addItem(t: Ticket, item: PriceBookItem, id: string, at?: At): Ticket {
+export function addItem(t: Ticket, item: PriceBookItem, id: string, at?: At, qty = 1): Ticket {
   const same = findSame(t, item.id, item.cents, at);
-  if (same) return setQty(t, same.id, same.qty + 1);
-  return insertLine(t, { id, name: item.name, qty: 1, unitCents: item.cents, kind: item.kind, productId: item.id }, at);
+  if (same) return setQty(t, same.id, same.qty + qty);
+  return insertLine(t, { id, name: item.name, qty, unitCents: item.cents, kind: item.kind, productId: item.id }, at);
 }
 
 export function addTyped(t: Ticket, line: { name: string; unitCents: number; kind: LineKind }, id: string, at?: At): Ticket {

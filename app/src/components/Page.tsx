@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { ComponentRef, createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, View } from 'react-native';
 import { runBackStep } from '../lib/backStep';
 import { Text } from './AppText';
@@ -9,6 +9,11 @@ import { colors, radius, touch, type, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
 const DockContext = createContext<((node: ReactNode) => void) | null>(null);
+
+const ScrollContext = createContext<(y: number) => void>(() => undefined);
+
+/** Scrolls the page so that what sits at `y` in its content comes near the top. Does nothing outside a Page. */
+export const usePageScroll = () => useContext(ScrollContext);
 
 /** Puts its children in a bar pinned to the bottom of the page, under the scrolling content. Used inside a Page. */
 export function Dock({ children }: { children: ReactNode }) {
@@ -25,6 +30,8 @@ export function Dock({ children }: { children: ReactNode }) {
 export function Page({ title, children, testID }: { title: string; children: ReactNode; testID?: string }) {
   const styles = useStyles();
   const [dock, setDock] = useState<ReactNode>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollTo = useCallback((y: number) => scroller.current?.scrollTo({ y: Math.max(0, y), animated: true }), []);
   // The phone's back button steps back one level (an opened row, an edit screen) before it leaves the page.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => runBackStep());
@@ -47,8 +54,8 @@ export function Page({ title, children, testID }: { title: string; children: Rea
           {title}
         </Text>
       </View>
-      <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {children}
+      <ScrollView ref={scroller} style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollContext.Provider value={scrollTo}>{children}</ScrollContext.Provider>
       </ScrollView>
       {dock ? (
         <View style={styles.dock} testID={testID ? `${testID}-dock` : undefined}>

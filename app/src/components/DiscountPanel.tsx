@@ -13,9 +13,9 @@ import { makeStyles } from '../lib/makeStyles';
  * every line as Odoo's own discount; dollars become one negative Discount
  * line. Odoo works out the totals.
  */
-export function DiscountPanel({ discount, presets, onChange }: { discount?: Discount; presets: DiscountPreset[]; onChange: (d: Discount | undefined) => void }) {
+export function DiscountPanel({ discount, presets, onChange, startOpen = false, onClose }: { discount?: Discount; presets: DiscountPreset[]; onChange: (d: Discount | undefined) => void; /** Opened from its own button, so the choices show at once. */ startOpen?: boolean; onClose?: () => void }) {
   const styles = useStyles();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [custom, setCustom] = useState('');
   const [kind, setKind] = useState<'pct' | 'cents'>('pct');
   const value = kind === 'pct' ? parsePct(custom) : parseDollars(custom);
@@ -23,6 +23,7 @@ export function DiscountPanel({ discount, presets, onChange }: { discount?: Disc
     onChange(d);
     setOpen(false);
     setCustom('');
+    onClose?.();
   };
   return (
     <View style={styles.box} testID="ticket-discount">
@@ -32,7 +33,7 @@ export function DiscountPanel({ discount, presets, onChange }: { discount?: Disc
           <Text style={styles.label} testID="ticket-discount-current">
             {discountText(discount)}
           </Text>
-          <Action label="Take the discount off" onPress={() => onChange(undefined)} testID="ticket-discount-remove" />
+          <Action label="Take the discount off" onPress={() => { onChange(undefined); onClose?.(); }} testID="ticket-discount-remove" />
         </>
       ) : null}
       {!open ? (
@@ -64,7 +65,7 @@ export function DiscountPanel({ discount, presets, onChange }: { discount?: Disc
             onPress={() => value && pick(kind === 'pct' ? { label: '', pct: value } : { label: '', cents: value })}
             testID="ticket-discount-apply"
           />
-          <Action label="Cancel" onPress={() => setOpen(false)} testID="ticket-discount-cancel" />
+          <Action label="Cancel" onPress={() => { setOpen(false); onClose?.(); }} testID="ticket-discount-cancel" />
         </>
       )}
     </View>
