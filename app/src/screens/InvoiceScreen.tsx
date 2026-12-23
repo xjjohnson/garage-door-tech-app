@@ -214,12 +214,17 @@ export function InvoiceScreen({ invoice }: { invoice: Invoice }) {
               style={styles.input}
             />
           ) : null}
+          {amountCents > due ? (
+            <Text style={styles.detail} testID="payment-too-much">
+              That is more than the {formatMoney(due)} still owed. Enter {formatMoney(due)} or less.
+            </Text>
+          ) : null}
           <Action
             label={amountCents > 0 ? `Record ${formatMoney(amountCents)} by ${PAY_LABEL[method]}` : 'Enter the amount'}
             primary
-            disabled={amountCents <= 0}
+            disabled={amountCents <= 0 || amountCents > due}
             onPress={() => {
-              if (amountCents <= 0) return;
+              if (amountCents <= 0 || amountCents > due) return;
               addPayment(invoice.id, { method, amount: amountCents, reference: method === 'cash' ? '' : reference });
               setReference('');
             }}

@@ -381,6 +381,7 @@ describe('Ticket screen', () => {
       if (model === 'res.users') return [{ id: 2, name: 'Justin', partner_id: [90, 'Justin'] }];
       if (model === 'res.partner' && method === 'create') return 55;
       if (model === 'sale.order' && method === 'create') return 70;
+      if (model === 'sale.order.line' && method === 'search_count') return 1;
       if (model === 'sale.order' && method === 'write' && fail.write) throw new Error('Wrong value for product_id');
       if (model === 'sale.order' && method === 'action_confirm') {
         state = 'sale';
@@ -733,7 +734,7 @@ describe('Ticket screen', () => {
     expect(o.calls.find((c) => c.method === 'action_confirm')?.args).toEqual([[70]]);
     expect((await saved()).odooOrder).toEqual({ id: 70, name: 'S00070' });
     const move = o.calls.find((c) => c.model === 'account.move' && c.method === 'create')!;
-    expect(move.args[0]).toMatchObject({ ref: 'PO 4471', invoice_origin: 'S00070' });
+    expect(move.args[0]).toMatchObject({ ref: 'PO 4471', invoice_origin: expect.stringMatching(/^S00070 Johnsons /) });
     expect(o.calls.filter((c) => c.model === 'account.move' && c.method === 'create')).toHaveLength(1);
     [inv] = parseInvoices(await AsyncStorage.getItem(INVOICES_STORAGE_KEY));
     // Odoo's numbers replace the estimate.
