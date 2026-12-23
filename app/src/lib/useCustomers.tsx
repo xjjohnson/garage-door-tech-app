@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { cleanCustomer, Customer, CustomerFields, CUSTOMERS_STORAGE_KEY, linkJobs, mergeCustomers, newCustomerId, parseCustomers } from './customers';
 import { useJobs } from './useJobs';
+import { saveLocal } from './saveGuard';
 
 interface CustomersApi {
   customers: Customer[];
@@ -49,7 +50,7 @@ export function CustomersProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(CUSTOMERS_STORAGE_KEY, JSON.stringify(customers)).catch(() => undefined);
+    saveLocal(CUSTOMERS_STORAGE_KEY, 'customers', JSON.stringify(customers));
   }, [customers, loaded]);
 
   // Link every job to a customer. Runs again whenever jobs change; once all

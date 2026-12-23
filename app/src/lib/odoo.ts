@@ -241,6 +241,9 @@ const PARTNER_OPTIONAL = ['customer_rank', 'mobile', 'partner_latitude', 'partne
 const PRODUCT_OPTIONAL = ['sale_ok', 'default_code', 'categ_id', 'type', 'description_sale', 'display_name'];
 const ORDER_OPTIONAL = ['scheduled_date_start', 'date_start', 'description', 'todo', 'stage_id', 'date_end', 'scheduled_duration', 'template_id', 'type', 'category_ids', 'request_early', 'request_late', 'vehicle_id', 'sequence', 'dayroute_id', 'resolution'];
 
+/** Waits (ms) before each retry of a read that lost the signal. Tests set it to no wait. */
+export const readRetry: { waits: number[] } = { waits: [400, 1200] };
+
 const READ_METHODS = new Set(['search_read', 'read', 'search', 'search_count', 'fields_get', 'name_search', 'default_get']);
 
 export class OdooClient {
@@ -355,9 +358,20 @@ export class OdooClient {
       }
       return rpc(this.fetchFn, s.url, 'object', 'execute_kw', [s.db, s.uid, this.secret, model, method, args, kwargs]);
     };
-    // A read that got a web page instead of Odoo's answer (a captive Wi-Fi page) is asked once more; a write never is.
+    // A read that lost the signal, or got a web page instead of Odoo's answer (a captive Wi-Fi page), is asked again
+    // after a short wait, up to twice; a write never is (it may have gone through).
     const readOnly = READ_METHODS.has(method);
-    const attempt = () => send().catch((e) => (readOnly && e instanceof OdooError && e.kind === 'network' && /doesn't look like an Odoo server/.test(e.message) ? send() : Promise.reject(e)));
+    const attempt = async (): Promise<unknown> => {
+      for (let n = 0; ; n++) {
+        try {
+          return await send();
+        } catch (e) {
+          const wait = readRetry.waits[n];
+          if (!readOnly || wait === undefined || pretendOffline() || !(e instanceof OdooError) || e.kind !== 'network') throw e;
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        }
+      }
+    };
     return attempt().then(
       (r) => {
         done(true);

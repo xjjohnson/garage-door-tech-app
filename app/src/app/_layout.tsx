@@ -24,6 +24,7 @@ import { OdooAttendanceSync } from '../components/OdooAttendanceSync';
 import { PushSync } from '../components/PushSync';
 import { LockGate } from '../components/LockGate';
 import { KeyBanner } from '../components/KeyBanner';
+import { SaveBanner } from '../components/SaveBanner';
 import { DatabaseBanner } from '../components/DatabaseBanner';
 import { TestModeBanner } from '../components/TestModeBanner';
 import { OdooLocationSync } from '../components/OdooLocationSync';
@@ -137,6 +138,7 @@ export default function RootLayout() {
                             </Stack>
                             <DatabaseBanner />
                             <KeyBanner />
+                            <SaveBanner />
                             <LockGate />
                             <TestModeBanner />
                           </CalculatorLinkProvider>

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_FOLLOW_UP, FOLLOW_UPS_STORAGE_KEY, FollowUpSettings, FollowUpStore, parseFollowUpStore } from './followups';
+import { saveLocal } from './saveGuard';
 
 interface FollowUpsApi extends FollowUpStore {
   setSettings: (fn: (s: FollowUpSettings) => FollowUpSettings) => void;
@@ -34,7 +35,7 @@ export function FollowUpsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(FOLLOW_UPS_STORAGE_KEY, JSON.stringify(store)).catch(() => undefined);
+    saveLocal(FOLLOW_UPS_STORAGE_KEY, 'follow-ups', JSON.stringify(store));
   }, [store, loaded]);
 
   const change = useCallback((fn: (s: FollowUpStore) => FollowUpStore) => {

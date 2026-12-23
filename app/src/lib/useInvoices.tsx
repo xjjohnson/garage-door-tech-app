@@ -18,6 +18,7 @@ import {
 } from './invoices';
 import type { ShipTo } from './ticket';
 import { QuoteOption } from './quote';
+import { saveLocal } from './saveGuard';
 
 interface InvoicesApi {
   invoices: Invoice[];
@@ -68,12 +69,12 @@ export function InvoicesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(invoices)).catch(() => undefined);
+    saveLocal(INVOICES_STORAGE_KEY, 'invoices', JSON.stringify(invoices));
   }, [invoices, loaded]);
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(BUSINESS_STORAGE_KEY, JSON.stringify(business)).catch(() => undefined);
+    saveLocal(BUSINESS_STORAGE_KEY, 'business details', JSON.stringify(business));
   }, [business, loaded]);
 
   const change = useCallback((fn: (prev: Invoice[]) => Invoice[]) => {
