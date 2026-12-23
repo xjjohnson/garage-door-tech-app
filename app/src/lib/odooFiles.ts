@@ -1,9 +1,9 @@
 /**
  * Files Odoo holds for a job: every attachment on its Field Service order, its
  * sales order and its invoices, from any phone or from Odoo's own screens. Read
- * only; photos taken here still go up through odooPhotos.ts. Kept free of React;
- * the client is passed in.
+ * only; photos taken here still go up through odooPhotos.ts. The client is passed in.
  */
+import { Platform } from 'react-native';
 import type { OdooClient } from './odoo';
 
 type Client = Pick<OdooClient, 'call'>;
@@ -25,10 +25,12 @@ export interface FileTarget {
   id: number;
 }
 
-/** Biggest picture the grid will pull down to show as a thumbnail. */
-export const THUMB_MAX_BYTES = 3 * 1024 * 1024;
-/** Most thumbnails fetched for one job. */
-export const THUMB_MAX_COUNT = 12;
+/** Biggest picture the grid will pull down on its own to show as a thumbnail (bigger ones open on tap). */
+export const THUMB_MAX_BYTES = 8 * 1024 * 1024;
+/** Pictures the grid loads at first, and each time "Show more" is tapped. */
+export const THUMB_PAGE = 12;
+/** Pictures downloaded at the same time. */
+export const THUMB_PARALLEL = 3;
 
 export function kindOf(mime: unknown, name: unknown): FileKind {
   const m = typeof mime === 'string' ? mime.toLowerCase() : '';
@@ -72,6 +74,38 @@ export async function imageUrl(client: Client, f: Pick<OdooFile, 'id' | 'name'>)
   const ext = (f.name.match(/\.([a-z0-9]+)$/i)?.[1] ?? 'jpeg').toLowerCase();
   const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
   return `data:${mime};base64,${await fileData(client, f.id)}`;
+}
+
+/**
+ * A picture as something the Image component can show cheaply. On the phone the
+ * picture is saved to the cache folder and a file address comes back, so the
+ * grid never carries megabytes of text around while it draws. Where there is no
+ * file system (tests, web) it is the data URL.
+ */
+export async function photoUri(client: Client, f: Pick<OdooFile, 'id' | 'name'>): Promise<string> {
+  const ext = (f.name.match(/\.([a-z0-9]+)$/i)?.[1] ?? 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  const data = await fileData(client, f.id);
+  try {
+    if (Platform.OS === 'web') throw new Error('no files');
+    const fs = require('expo-file-system') as typeof import('expo-file-system');
+    const dir = new fs.Directory(fs.Paths.cache, 'odoo-photos');
+    if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+    const file = new fs.File(dir, `${f.id}.${ext}`);
+    file.write(data, { encoding: 'base64' });
+    return file.uri;
+  } catch {
+    return `data:${mime};base64,${data}`;
+  }
+}
+
+/** Runs `job` on every item, at most `limit` at a time, and stops starting new ones once `live()` says no. */
+export async function runLimited<T>(items: T[], limit: number, job: (item: T) => Promise<void>, live: () => boolean = () => true): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (live() && next < items.length) await job(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
 const ids = (rows: unknown): number[] => (Array.isArray(rows) ? rows.flatMap((r) => (typeof (r as { id?: unknown })?.id === 'number' ? [(r as { id: number }).id] : [])) : []);

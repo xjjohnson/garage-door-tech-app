@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, View } from 'react-native';
 import { Text } from './AppText';
-import { customerTargets, FileTarget, fileData, imageUrl, listFiles, OdooFile, THUMB_MAX_BYTES, THUMB_MAX_COUNT } from '../lib/odooFiles';
+import { customerTargets, FileTarget, fileData, imageUrl, listFiles, OdooFile, photoUri, runLimited, THUMB_MAX_BYTES, THUMB_PAGE, THUMB_PARALLEL } from '../lib/odooFiles';
 import { formatJobDate } from '../lib/jobs';
 import { useAttachments } from '../lib/useAttachments';
 import { useOdoo } from '../lib/useOdoo';
@@ -25,6 +25,10 @@ export function OdooFiles({ targets, mine }: { targets: FileTarget[]; mine: numb
   const [busy, setBusy] = useState<number | null>(null);
   const key = targets.map((t) => `${t.model}:${t.id}`).join(',');
   const have = useRef(new Set<number>());
+  const [count, setCount] = useState(THUMB_PAGE);
+  const [bad, setBad] = useState<Record<number, true>>({});
+  const thumbsRef = useRef(thumbs);
+  thumbsRef.current = thumbs;
 
   const load = useCallback(async () => {
     if (!client) return;
@@ -44,33 +48,40 @@ export function OdooFiles({ targets, mine }: { targets: FileTarget[]; mine: numb
   const photos = shown.filter((f) => f.kind === 'image');
   const docs = shown.filter((f) => f.kind !== 'image');
 
+  // Thumbnails load a page at a time, three downloads at once, so a job with
+  // dozens of photos neither stalls nor floods the phone.
   useEffect(() => {
     if (!client) return;
     let live = true;
-    (async () => {
-      for (const f of photos.filter((p) => p.size <= THUMB_MAX_BYTES).slice(0, THUMB_MAX_COUNT)) {
-        if (have.current.has(f.id)) continue;
-        have.current.add(f.id);
+    const todo = photos.slice(0, count).filter((p) => p.size <= THUMB_MAX_BYTES && !have.current.has(p.id));
+    todo.forEach((p) => have.current.add(p.id));
+    runLimited(
+      todo,
+      THUMB_PARALLEL,
+      async (f) => {
         try {
-          const uri = await imageUrl(client, f);
+          const uri = await photoUri(client, f);
           if (live) setThumbs((t) => ({ ...t, [f.id]: uri }));
         } catch {
           have.current.delete(f.id);
+          if (live) setBad((b) => ({ ...b, [f.id]: true }));
         }
-      }
-    })();
+      },
+      () => live,
+    );
     return () => {
       live = false;
+      // Anything this pass didn't reach is picked up by the next one.
+      todo.forEach((p) => thumbsRef.current[p.id] || have.current.delete(p.id));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, files]);
-
+  }, [client, files, count]);
   if (!client) return null;
 
   const openPhoto = async (f: OdooFile) => {
     setBusy(f.id);
     try {
-      setBig({ file: f, uri: thumbs[f.id] ?? (await imageUrl(client, f)) });
+      setBig({ file: f, uri: await imageUrl(client, f) });
     } catch {
       setFailed(true);
     } finally {
@@ -97,12 +108,17 @@ export function OdooFiles({ targets, mine }: { targets: FileTarget[]; mine: numb
       {files && shown.length === 0 ? <Text style={styles.note}>Nothing else is attached to this job in Odoo.</Text> : null}
       {photos.length > 0 ? (
         <View style={styles.grid}>
-          {photos.map((f) => (
+          {photos.slice(0, count).map((f) => (
             <Pressable key={f.id} onPress={() => openPhoto(f)} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`} testID={`odoo-photo-${f.id}`} style={styles.tile}>
-              {thumbs[f.id] ? <Image source={{ uri: thumbs[f.id] }} style={styles.thumb} resizeMode="cover" /> : <View style={[styles.thumb, styles.empty]}><Text style={styles.small}>{busy === f.id ? '…' : 'Tap to open'}</Text></View>}
+              {thumbs[f.id] ? <Image source={{ uri: thumbs[f.id] }} style={styles.thumb} resizeMode="cover" /> : <View style={[styles.thumb, styles.empty]}><Text style={styles.small}>{busy === f.id || (f.size <= THUMB_MAX_BYTES && !bad[f.id]) ? '…' : 'Tap to open'}</Text></View>}
             </Pressable>
           ))}
         </View>
+      ) : null}
+      {photos.length > count ? (
+        <Pressable onPress={() => setCount((c) => c + THUMB_PAGE)} accessibilityRole="button" testID="odoo-photos-more" style={styles.more}>
+          <Text style={styles.moreText}>Show {Math.min(THUMB_PAGE, photos.length - count)} more photos ({photos.length - count} left)</Text>
+        </Pressable>
       ) : null}
       {docs.map((f) => (
         <Pressable key={f.id} onPress={() => openDoc(f)} disabled={f.kind !== 'pdf' || !media?.openPdf} accessibilityRole="button" testID={`odoo-doc-${f.id}`} style={styles.row}>
@@ -133,6 +149,8 @@ const useStyles = makeStyles(() => ({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: sp(6) },
   tile: { width: '32%', aspectRatio: 1 },
   thumb: { flex: 1, borderRadius: rad(10), backgroundColor: colors.card },
+  more: { minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  moreText: { fontSize: type.body, fontWeight: '700', color: colors.text },
   empty: { alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: sp(12), alignItems: 'center', padding: sp(12), minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border },
   icon: { width: 40, height: 48, borderRadius: rad(6), backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
