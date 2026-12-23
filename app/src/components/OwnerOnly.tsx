@@ -7,6 +7,9 @@ import { useOdoo } from '../lib/useOdoo';
 import { colors, radius, type, bw, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
+/** How long the access check may take before the page says it could not. */
+export const SLOW_MS = 8000;
+
 /**
  * Shows its page only to the owner (an Odoo admin or Field Service manager).
  * A tech who gets here by any route sees a short note instead. Signed out, the
@@ -30,6 +33,21 @@ export function OwnerOnly({ children, what, realOwner }: { children: ReactNode; 
   const signedOut = status === 'signedOut' && !client;
   const ready = realOwner && client ? real !== null : gate.ready;
   const allowed = signedOut || (realOwner && client ? real === true : gate.owner);
+  // Odoo not answering must never leave a spinner for good: after a while say so, and how to go on.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (ready) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [ready]);
+  if (!ready && slow) {
+    return (
+      <View style={styles.card} testID="owner-only-slow">
+        <Text style={styles.name}>Couldn't check your access</Text>
+        <Text style={styles.body}>Odoo did not answer. Check your signal and open this page again. {what} is for the owner.</Text>
+      </View>
+    );
+  }
   if (!ready) return <Text style={styles.sub}>Checking your Odoo access…</Text>;
   if (!allowed) {
     return (
