@@ -36,7 +36,7 @@ function Big({ value, label, sub, bad, good, testID, onPress }: { value: string;
   return (
     <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} testID={testID} style={styles.big}>
       <Text style={styles.label}>{label}</Text>
-      <Text style={styles.bigValue}>{value}</Text>
+      <Text style={styles.bigValue} adjustsFontSizeToFit numberOfLines={1}>{value}</Text>
       {sub ? <Text style={[styles.sub, bad && styles.bad, good && styles.good]}>{sub}</Text> : null}
     </Pressable>
   );

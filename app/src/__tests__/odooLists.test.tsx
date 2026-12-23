@@ -61,6 +61,11 @@ function fakeOdoo() {
     if (model === 'ir.model.data') return [{ res_id: (JSON.stringify(args[0]).includes('sale') ? 21 : 12) }];
     if (model === 'mail.template') return 77;
     if (model === 'mail.mail') return [];
+    if (model === 'account.journal') return [{ id: 7, name: 'Cash' }, { id: 8, name: 'Venmo' }];
+    if (model === 'account.payment' && method === 'search_read') return JSON.stringify(args[0]).includes('reconciled_invoice_ids') ? [{ id: 31, date: '2026-11-03', amount: 100, journal_id: [7, 'Cash'] }] : [];
+    if (model === 'account.payment.register' && method === 'create') return 99;
+    if (model === 'ir.attachment') return [];
+    if (model === 'account.tax') return [{ id: 5, name: 'Sales tax' }];
     return true;
   };
   const fetchFn: Fetch = async (_url, init) => {
@@ -141,9 +146,9 @@ describe('Odoo lists (logic)', () => {
     const o = fakeOdoo();
     const r = await fetchRecord(o.client, 'sale.order', 55, NOW);
     expect(r.lines).toEqual([
-      { label: 'Opener', qty: 0, unit: 0, subtotal: 0, heading: true },
-      { label: 'Chain drive opener', qty: 1, unit: 30000, subtotal: 30000 },
-      { label: 'Install labor', qty: 2, unit: 7500, subtotal: 15000 },
+      { id: 1, label: 'Opener', qty: 0, unit: 0, subtotal: 0, heading: true },
+      { id: 2, label: 'Chain drive opener', qty: 1, unit: 30000, subtotal: 30000 },
+      { id: 3, label: 'Install labor', qty: 2, unit: 7500, subtotal: 15000 },
     ]);
     expect([r.untaxed, r.tax, r.total]).toEqual([45000, 1500, 46500]);
   });
@@ -216,6 +221,51 @@ describe('Odoo lists on Sales', () => {
     expect(o.calls.find((c) => c.method === 'send_mail')).toMatchObject({ args: [[12], 3] });
     await fireEvent.press(screen.getByTestId('odoo-record-open'));
     expect(open).toHaveBeenCalledWith('https://acme.odoo.com/web#id=3&model=account.move&view_type=form');
+  });
+
+  it('shows an Odoo invoice with its payments and records a payment in the journal picked', async () => {
+    const o = fakeOdoo();
+    await signIn(o);
+    await act(async () => router.navigate('/sales'));
+    await settle();
+    await fireEvent.press(screen.getByTestId('odoo-row-3'));
+    await settle();
+    expect(screen.getByTestId('odoo-record-chip')).toHaveTextContent(/Overdue/);
+    expect(screen.getByTestId('odoo-record-payments')).toHaveTextContent(/Cash.*\$100/);
+    expect(screen.getByTestId('odoo-record-details')).toHaveTextContent(/Pat Smith/);
+    await fireEvent.press(screen.getByTestId('odoo-record-pay'));
+    await settle();
+    // Odoo's own journals are the choices.
+    expect(screen.getByTestId('odoo-record-pay-method')).toHaveTextContent(/Cash.*Venmo/);
+    // More than is owed is refused before anything is sent.
+    await fireEvent.changeText(screen.getByTestId('odoo-record-pay-amount'), '500');
+    expect(screen.getByTestId('odoo-record-pay-toomuch')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('odoo-record-pay-amount'), '398.00');
+    await fireEvent.press(within(screen.getByTestId('odoo-record-pay-method')).getByText('Venmo'));
+    await fireEvent.press(screen.getByTestId('odoo-record-pay-go'));
+    await settle();
+    const made = o.calls.find((c) => c.model === 'account.payment.register' && c.method === 'create');
+    expect(made?.args[0]).toMatchObject({ amount: 398, journal_id: 8 });
+    expect(String((made?.args[0] as Row).communication)).toMatch(/Venmo.*\[app [a-z0-9]+\]/);
+    expect(o.calls.some((c) => c.model === 'account.payment.register' && c.method === 'action_create_payments')).toBe(true);
+  });
+
+  it('confirms a quotation and takes two taps to cancel it', async () => {
+    const o = fakeOdoo();
+    await signIn(o);
+    await act(async () => router.navigate('/odoo-record/quotations/55'));
+    await settle();
+    expect(screen.getByTestId('odoo-record-chip')).toHaveTextContent(/Quote/);
+    await fireEvent.press(screen.getByTestId('odoo-record-confirm'));
+    await settle();
+    expect(o.calls.some((c) => c.model === 'sale.order' && c.method === 'action_confirm')).toBe(true);
+    // One tap only warns.
+    await fireEvent.press(screen.getByTestId('odoo-record-cancel'));
+    expect(o.calls.some((c) => c.method === 'action_cancel')).toBe(false);
+    expect(screen.getByTestId('odoo-record-cancel')).toHaveTextContent(/Tap again/);
+    await fireEvent.press(screen.getByTestId('odoo-record-cancel'));
+    await settle();
+    expect(o.calls.some((c) => c.model === 'sale.order' && c.method === 'action_cancel')).toBe(true);
   });
 
   it("mirrors Odoo on the phone's own invoices, and lists the ones not in Odoo yet", async () => {

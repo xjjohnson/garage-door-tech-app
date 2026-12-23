@@ -7,7 +7,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
 import { rowGap, TableHead, VisitCard } from './VisitCard';
 import { Text } from './AppText';
 import { log } from '../lib/log';
@@ -140,7 +140,7 @@ export function OdooJobsList({ filter, search, owedJobIds, noInvoiceOnly, now = 
           return [
             {
               key: t.id,
-              heading: layouts.jobsGroup === 'status' ? chip : layouts.jobsGroup === 'day' ? (past ? `${finished ? 'Done' : 'Overdue'} · ${day}` : day) : '',
+              heading: layouts.jobsGroup === 'status' ? chip : layouts.jobsGroup === 'day' ? (past ? `${finished ? 'Done' : 'Overdue'} · ${day}` : finished && when === undefined ? 'Done · No date' : day) : '',
               at: when,
               node: wrapRail(
                 styles,
@@ -201,6 +201,7 @@ function groupJobs(styles: ReturnType<typeof useStyles>, items: { key: number; h
     // Today first, then the days ahead in order, then jobs with no date, then overdue days (newest first).
     const rank = (h: string) => {
       const at = by.get(h)![0]?.at;
+      if (h.startsWith('Done')) return [4, -(at ?? 0)];
       if (at === undefined) return [2, 0];
       const d = startOfDay(at);
       return d < startOfDay(today) ? [h.startsWith('Done') ? 4 : 3, -d] : [0, d];
@@ -208,13 +209,26 @@ function groupJobs(styles: ReturnType<typeof useStyles>, items: { key: number; h
     order.sort((a, b) => rank(a)[0]! - rank(b)[0]! || rank(a)[1]! - rank(b)[1]!);
   }
   return order.map((h) => (
-    <View key={h} style={[styles.group, layouts.jobRows === 'tile' && styles.tiles, { gap: rowGap(layouts.jobRows) }]}>
-      <Text style={styles.groupHead} accessibilityRole="header">
-        {h} · {by.get(h)!.length}
-      </Text>
+    <JobGroup key={h} head={h} count={by.get(h)!.length} collapsible={layouts.jobsGroup === 'day' && h.startsWith('Done')} styles={styles} style={[styles.group, layouts.jobRows === 'tile' && styles.tiles, { gap: rowGap(layouts.jobRows) }]}>
       {by.get(h)!.map((i) => i.node)}
-    </View>
+    </JobGroup>
   ));
+}
+
+/** One heading and its jobs. Finished jobs start folded away, so the list is the work still to do; tap the heading to open them. */
+function JobGroup({ head, count, collapsible, styles, style, children }: { head: string; count: number; collapsible: boolean; styles: ReturnType<typeof useStyles>; style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const [open, setOpen] = useState(!collapsible);
+  return (
+    <View style={style}>
+      <Pressable onPress={collapsible ? () => setOpen((o) => !o) : undefined} disabled={!collapsible} accessibilityRole={collapsible ? 'button' : undefined} accessibilityState={collapsible ? { expanded: open } : undefined} testID={collapsible ? `jobs-group-${head}` : undefined} style={styles.groupHeadRow}>
+        <Text style={styles.groupHead} accessibilityRole={collapsible ? undefined : 'header'}>
+          {head} · {count}
+          {collapsible ? (open ? '  ▾' : '  ▸') : ''}
+        </Text>
+      </Pressable>
+      {open ? children : null}
+    </View>
+  );
 }
 
 const useStyles = makeStyles(() => ({
@@ -224,6 +238,7 @@ const useStyles = makeStyles(() => ({
   railRow: { flexDirection: 'row', gap: sp(8), alignItems: 'flex-start', width: '100%' },
   railTime: { width: 48, paddingTop: sp(10), fontSize: fs(12), fontWeight: '800', color: colors.muted },
   railBody: { flex: 1, minWidth: 0 },
+  groupHeadRow: { minHeight: touch.min / 2, justifyContent: 'center' },
   groupHead: { width: '100%', fontSize: fs(13), fontWeight: '800', letterSpacing: 0.7, textTransform: 'uppercase', color: colors.muted, marginTop: sp(4), paddingHorizontal: sp(4) },
   item: { minHeight: touch.min, padding: sp(12), gap: sp(2), borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card },
   headTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: sp(8) },

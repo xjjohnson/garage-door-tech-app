@@ -14,7 +14,7 @@ import { makeStyles } from '../lib/makeStyles';
  * big) and documents as rows (tap to open). Photos this phone already shows
  * above are left out. Signed in only; read only.
  */
-export function OdooFiles({ targets, mine }: { targets: FileTarget[]; mine: number[] }) {
+export function OdooFiles({ targets, mine, hideEmpty, title }: { targets: FileTarget[]; mine: number[]; /** Draw nothing when Odoo holds no files. */ hideEmpty?: boolean; /** The heading, when it isn't about a job. */ title?: string }) {
   const styles = useStyles();
   const { client } = useOdoo();
   const { media } = useAttachments();
@@ -100,9 +100,10 @@ export function OdooFiles({ targets, mine }: { targets: FileTarget[]; mine: numb
     }
   };
 
+  if (hideEmpty && ((files && shown.length === 0) || files === null)) return null;
   return (
     <View style={styles.stack} testID="odoo-files">
-      <Text style={styles.section}>In Odoo{files ? ` (${shown.length})` : ''}</Text>
+      <Text style={styles.section}>{title ?? 'In Odoo'}{files ? ` (${shown.length})` : ''}</Text>
       {files === null && !failed ? <Text style={styles.note}>Looking in Odoo…</Text> : null}
       {failed ? <Text style={styles.note} testID="odoo-files-error">Couldn&apos;t reach Odoo for the files. Try again when there&apos;s signal.</Text> : null}
       {files && shown.length === 0 ? <Text style={styles.note}>Nothing else is attached to this job in Odoo.</Text> : null}
