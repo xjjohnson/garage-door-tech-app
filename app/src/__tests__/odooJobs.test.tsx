@@ -406,6 +406,15 @@ describe('job sync in the background', () => {
     expect(parseSchedule(await AsyncStorage.getItem(SCHEDULE_STORAGE_KEY)).map((v) => v.id)).toEqual(['odoo-500']);
   });
 
+  it('keeps a job deleted in Odoo when it has changes that were never sent, and marks it', async () => {
+    const o = fakeOdoo();
+    await AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify([base('j2', { notes: 'new edit', odooJob: { model: 'fsm.order', id: 501, name: 'FSO501' }, odooSent: { notes: 'old', steps: {}, done: false } })]));
+    await renderSync(o.fetchFn);
+    await settle(20);
+    const jobs = parseJobs(await AsyncStorage.getItem(JOBS_STORAGE_KEY));
+    expect(jobs.map((j) => [j.id, j.notes, j.odooGone])).toEqual([['j2', 'new edit', true]]);
+  });
+
   it('takes visits whose job is gone off the schedule, and keeps the rest (the job that is there goes to Odoo and its visit takes the order id)', async () => {
     const o = fakeOdoo();
     const visit = (id: string, over: Partial<Appointment> = {}): Appointment => ({ id, start: at(10, 1), minutes: 60, name: 'Pat', address: '', phone: '', what: '', status: 'booked', createdAt: 1, updatedAt: 1, syncedAt: 1, ...over });

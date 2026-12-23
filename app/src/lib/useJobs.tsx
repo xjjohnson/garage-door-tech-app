@@ -42,6 +42,8 @@ interface JobsApi {
   setStep: (id: string, step: keyof JobSteps, at: number | undefined) => void;
   /** Remembers what the job's Odoo order was last told. Not counted as a change to the job. */
   setOdooSent: (id: string, sent: OdooSent) => void;
+  /** Marks a job whose Odoo order was deleted there while the phone still had changes: kept, not synced. */
+  markOdooGone: (id: string) => void;
   /** Changes the job's ticket (src/lib/ticket.ts). */
   setTicket: (id: string, fn: (prev: Ticket) => Ticket) => void;
   /** Changes the job's estimates: the ticket being worked on and the others (src/lib/estimates.ts). */
@@ -188,6 +190,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   );
 
   const setOdooJob = useCallback<JobsApi['setOdooJob']>((id, odooJob) => change((prev) => prev.map((j) => (j.id === id ? { ...j, odooJob } : j))), [change]);
+  const markOdooGone = useCallback<JobsApi['markOdooGone']>((id) => change((prev) => prev.map((j) => (j.id === id ? { ...j, odooGone: true as const } : j))), [change]);
   const setOdooSent = useCallback<JobsApi['setOdooSent']>((id, odooSent) => change((prev) => prev.map((j) => (j.id === id ? { ...j, odooSent } : j))), [change]);
   const setOdooOrder = useCallback<JobsApi['setOdooOrder']>((id, odooOrder) => change((prev) => prev.map((j) => (j.id === id ? { ...j, odooOrder } : j))), [change]);
   const setQuoteSignatureSent = useCallback<JobsApi['setQuoteSignatureSent']>((id, quoteSignatureSent) => change((prev) => prev.map((j) => (j.id === id ? { ...j, quoteSignatureSent } : j))), [change]);
@@ -229,8 +232,8 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(
-    () => ({ jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setWorkSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent }),
-    [jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setWorkSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent],
+    () => ({ jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setWorkSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent, markOdooGone }),
+    [jobs, loaded, add, updateInputs, updateDetails, setStatus, setAccepted, remove, restore, linkCustomers, renameCustomer, setInspection, setOdooOrder, setQuoteSignatureSent, setWorkSignatureSent, setOdooJob, setQuoteLines, setSendToOdoo, setStep, setTicket, setEstimates, setOdooSent, markOdooGone],
   );
   return <JobsContext.Provider value={api}>{children}</JobsContext.Provider>;
 }

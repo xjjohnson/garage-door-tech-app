@@ -388,10 +388,27 @@ export async function pushJobChanges(
         }
       }
     }
-    if (!done) await note(c, ref, 'Job reopened on the phone (from the app)');
+    if (!done) {
+      // Reopened on the phone: Odoo's job is opened again too, or the next sync would read it as closed and flip it back.
+      await reopenInOdoo(c, ref);
+      await note(c, ref, 'Job reopened on the phone (from the app)');
+    }
     next.done = done;
   }
   return next;
+}
+
+/** Moves a closed job back to its first open stage (Odoo's own order), or clears Done on an older task. Does nothing when it isn't closed. */
+export async function reopenInOdoo(c: Client, ref: OdooJobRef): Promise<void> {
+  if (ref.model !== 'fsm.order') {
+    if (has(c, 'fsm_done')) await c.call(ref.model, 'write', [[ref.id], { fsm_done: false }]);
+    return;
+  }
+  const [state] = await readJobStates(c, ref.model, [ref.id]);
+  if (!state || state.deleted || !state.done) return;
+  const open = (await c.call('fsm.stage', 'search', [[['stage_type', '=', 'order'], ['is_closed', '=', false]]], { order: 'sequence asc, id asc', limit: 1 })) as number[];
+  if (!open[0]) throw new Error('Odoo has no open stage to move this job back to. Reopen it in Odoo.');
+  await c.call(ref.model, 'write', [[ref.id], { stage_id: open[0], ...(has(c, 'date_end') ? { date_end: false } : {}) }]);
 }
 
 const plain = (t: unknown) => (typeof t === 'string' ? t.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : '');

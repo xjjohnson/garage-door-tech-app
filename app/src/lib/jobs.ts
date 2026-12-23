@@ -65,6 +65,8 @@ interface JobBase extends JobDetails {
   estimates?: Ticket[];
   /** What Odoo was last told about this job after it was made there (src/lib/odooJobs.ts, pushJobChanges). */
   odooSent?: OdooSent;
+  /** The job was deleted (or archived) in Odoo while the phone still had changes to send: the phone keeps its copy and stops syncing it, until a person looks. */
+  odooGone?: true;
   /** A warranty callback: the earlier Field Service job this visit is about (src/lib/jobLinks.ts). */
   earlierJob?: { id: number; name: string };
   /** The equipment a warranty callback is about (Odoo's Equipments list on the job). */
@@ -250,6 +252,7 @@ export function parseJobs(raw: string | null): Job[] {
       ...(parseTicket(j.ticket) ? { ticket: parseTicket(j.ticket) } : {}),
       ...(parseEstimates(j.estimates).length ? { estimates: parseEstimates(j.estimates) } : {}),
       ...(parseOdooSent(j.odooSent) ? { odooSent: parseOdooSent(j.odooSent) } : {}),
+      ...(j.odooGone === true ? { odooGone: true as const } : {}),
       ...(parseUnits(j.units).length ? { units: parseUnits(j.units) } : {}),
       ...(parseEarlier(j.earlierJob) ? { earlierJob: parseEarlier(j.earlierJob) } : {}),
     };
