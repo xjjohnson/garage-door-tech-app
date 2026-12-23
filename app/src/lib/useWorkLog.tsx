@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_WORK_LOG, mergeWorkLog, openShift, parseWorkLog, Shift, WORK_LOG_STORAGE_KEY, WorkLog } from './worklog';
+import { saveLocal } from './saveGuard';
 
 interface WorkLogApi extends WorkLog {
   loaded: boolean;
@@ -39,7 +40,7 @@ export function WorkLogProvider({ children, now = Date.now }: { children: ReactN
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(WORK_LOG_STORAGE_KEY, JSON.stringify(log)).catch(() => undefined);
+    saveLocal(WORK_LOG_STORAGE_KEY, 'time and miles', JSON.stringify(log));
   }, [log, loaded]);
 
   const change = useCallback((fn: (l: WorkLog) => WorkLog) => {

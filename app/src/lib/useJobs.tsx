@@ -7,6 +7,7 @@ import { Inspection, Repair } from './inspection';
 import { AcceptedQuote, cleanDetails, createJob, Job, JobDetails, JobInputs, JOBS_STORAGE_KEY, JobStatus, JobSteps, OdooSent, parseJobs } from './jobs';
 import { EstimateSet } from './estimates';
 import { EMPTY_TICKET, Ticket } from './ticket';
+import { saveLocal } from './saveGuard';
 
 interface JobsApi {
   jobs: Job[];
@@ -79,7 +80,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded && !touched.current) return;
-    AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify(jobs)).catch(() => undefined);
+    saveLocal(JOBS_STORAGE_KEY, 'jobs', JSON.stringify(jobs));
   }, [jobs, loaded]);
 
   const change = useCallback((fn: (prev: Job[]) => Job[]) => {

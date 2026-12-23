@@ -9,6 +9,7 @@ import { useJobsList } from './useJobs';
 import { useJobsSince } from './useJobsSince';
 import { createProduct, createPurchaseDraft, jobOrderStatus, linkPurchaseToJob, PartialSyncError, purchaseStates, purchaseTotalCents, receivePurchaseOrder, StockProduct, syncTruck, SyncResult } from './odooStock';
 import { EMPTY_STOCK, findSupplier, mergeStock, OTHER_CATEGORY, parseStock, PartUse, PurchaseOrder, receive, STARTER_ITEMS, STOCK_STORAGE_KEY, StockItem, StockStore, Supplier, SupplierOrder, switchTruck, TruckLink, usedOff } from './stock';
+import { saveLocal } from './saveGuard';
 
 export type NewStockItem = Omit<StockItem, 'id' | 'updatedAt'>;
 
@@ -108,7 +109,7 @@ export function StockProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(STOCK_STORAGE_KEY, JSON.stringify(store)).catch(() => undefined);
+    saveLocal(STOCK_STORAGE_KEY, 'truck stock', JSON.stringify(store));
   }, [store, loaded]);
 
   const change = useCallback((fn: (s: StockStore) => StockStore) => {

@@ -30,3 +30,6 @@ jest.mock('react-native-webview', () => {
   WebView.injected = injected;
   return { __esModule: true, default: WebView, WebView };
 });
+
+// Reads that lose the signal are retried after a wait on a phone; tests retry at once (a test of the retry sets its own).
+require('./src/lib/odoo').readRetry.waits = [0, 0];

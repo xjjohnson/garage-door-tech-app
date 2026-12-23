@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Attachments, ATTACHMENTS_STORAGE_KEY, EMPTY_ATTACHMENTS, JobPhoto, mergeSignatures, parseAttachments, PhotoKind, Signature } from './attachments';
 import { DeviceMedia, deviceMedia } from './deviceMedia';
+import { saveLocal } from './saveGuard';
 
 interface AttachmentsApi extends Attachments {
   loaded: boolean;
@@ -44,7 +45,7 @@ export function AttachmentsProvider({ children, media: given }: { children: Reac
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(ATTACHMENTS_STORAGE_KEY, JSON.stringify(store)).catch(() => undefined);
+    saveLocal(ATTACHMENTS_STORAGE_KEY, 'photos and signatures', JSON.stringify(store));
   }, [store, loaded]);
 
   const change = useCallback((fn: (s: Attachments) => Attachments) => {

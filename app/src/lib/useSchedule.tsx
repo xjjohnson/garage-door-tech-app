@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Appointment, mergeSchedule, parseSchedule, SCHEDULE_STORAGE_KEY, VisitStatus } from './schedule';
+import { saveLocal } from './saveGuard';
 
 export type NewAppointment = Omit<Appointment, 'id' | 'createdAt' | 'updatedAt' | 'status'>;
 
@@ -43,7 +44,7 @@ export function ScheduleProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded) return;
-    AsyncStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(appointments)).catch(() => undefined);
+    saveLocal(SCHEDULE_STORAGE_KEY, 'the schedule', JSON.stringify(appointments));
   }, [appointments, loaded]);
 
   const change = useCallback((fn: (p: Appointment[]) => Appointment[]) => {

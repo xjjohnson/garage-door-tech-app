@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { log } from './log';
 import { fetchPlans, MaintenancePlan, parseSavedPlans, PLANS_STORAGE_KEY } from './maintenancePlans';
 import { useOdoo } from './useOdoo';
+import { saveLocal } from './saveGuard';
 
 /**
  * The maintenance plans for a ticket: the list read last time straight away
@@ -31,7 +32,7 @@ export function useMaintenancePlans(): MaintenancePlan[] {
         if (!alive) return;
         const active = list.filter((p) => p.active);
         setPlans(active);
-        AsyncStorage.setItem(PLANS_STORAGE_KEY, JSON.stringify(active)).catch(() => undefined);
+        saveLocal(PLANS_STORAGE_KEY, 'maintenance plans', JSON.stringify(active));
       })
       .catch((e) => log.warn('odoo', `plans: ${e instanceof Error ? e.message : String(e)}`));
     return () => {
