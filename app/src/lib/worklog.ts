@@ -43,6 +43,17 @@ export function shiftMs(s: Shift, now: number): number {
   return Math.max(0, (s.end ?? now) - s.start);
 }
 
+/** A day longer than this is almost always a forgotten clock out. */
+export const LONG_SHIFT_MS = 16 * 3600_000;
+
+/** What looks wrong with a day, in plain words: over 16 hours, or overlapping another day. Undefined when it looks fine. */
+export function shiftWarning(s: Shift, all: Shift[], now: number): string | undefined {
+  if (shiftMs(s, now) > LONG_SHIFT_MS) return 'This day is over 16 hours. Check that you clocked out. Delete it if it is wrong.';
+  const end = s.end ?? now;
+  if (all.some((o) => o.id !== s.id && o.start < end && (o.end ?? now) > s.start)) return 'This day overlaps another day. Delete the one that is wrong.';
+  return undefined;
+}
+
 /** Miles for a day: typed-in miles, else the odometer difference, else 0. */
 export function shiftMiles(s: Shift): number {
   if (s.miles !== undefined) return s.miles;

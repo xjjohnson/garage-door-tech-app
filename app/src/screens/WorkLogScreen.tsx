@@ -7,7 +7,7 @@ import { formatJobDate } from '../lib/jobs';
 import { formatMoney } from '../lib/prices';
 import { formatTime } from '../lib/schedule';
 import { useWorkLog } from '../lib/useWorkLog';
-import { formatHours, inPeriod, openShift, Shift, shiftMiles, shiftMs, totals, weekOf, workLogCsv } from '../lib/worklog';
+import { formatHours, inPeriod, openShift, Shift, shiftMiles, shiftWarning, shiftMs, totals, weekOf, workLogCsv } from '../lib/worklog';
 import { colors, touch, type, bw, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
@@ -114,7 +114,7 @@ export function WorkLogScreen({ now = Date.now }: { now?: () => number }) {
       </View>
       {list.length === 0 ? <Text style={styles.note}>No days logged this week.</Text> : null}
       {list.map((s) => (
-        <Day key={s.id} s={s} now={t} onMiles={(miles) => updateShift(s.id, { miles })} onRemove={() => removeShift(s.id)} />
+        <Day key={s.id} s={s} now={t} warning={shiftWarning(s, shifts, t)} onMiles={(miles) => updateShift(s.id, { miles })} onRemove={() => removeShift(s.id)} />
       ))}
       {list.length > 0 ? (
         <Pressable
@@ -154,7 +154,7 @@ function Total({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Day({ s, now, onMiles, onRemove }: { s: Shift; now: number; onMiles: (m: number | undefined) => void; onRemove: () => void }) {
+function Day({ s, now, warning, onMiles, onRemove }: { s: Shift; now: number; warning?: string; onMiles: (m: number | undefined) => void; onRemove: () => void }) {
   const styles = useStyles();
   const [confirm, setConfirm] = useState(false);
   return (
@@ -163,6 +163,11 @@ function Day({ s, now, onMiles, onRemove }: { s: Shift; now: number; onMiles: (m
       <Text style={styles.detail}>
         {formatTime(s.start)} to {s.end !== undefined ? formatTime(s.end) : 'now'} · {formatHours(shiftMs(s, now))}
       </Text>
+      {warning ? (
+        <Text style={[styles.meta, { color: colors.stop, fontWeight: '700' }]} testID={`shift-warning-${s.id}`}>
+          {warning}
+        </Text>
+      ) : null}
       {s.odoStart !== undefined || s.odoEnd !== undefined ? (
         <Text style={styles.meta}>
           Odometer {s.odoStart ?? '?'} to {s.odoEnd ?? '?'}

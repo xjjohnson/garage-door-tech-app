@@ -39,7 +39,7 @@ export function otherState(address: string): boolean {
   return /\b(oklahoma|louisiana|new mexico|arkansas|colorado|california|florida|arizona)\b/i.test(address);
 }
 
-const STATES = new Set('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' '));
+export const STATES = new Set('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' '));
 
 /** State and country for a new record with this address; nothing when the address is empty or not in Texas. */
 export async function regionVals(c: Client, address: string): Promise<Record<string, number>> {

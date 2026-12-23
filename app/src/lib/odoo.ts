@@ -448,8 +448,11 @@ export class OdooClient {
 
   /** Makes a contact in Odoo for a customer from the phone, marked as a customer. Returns its id. */
   async createPartner(f: CustomerFields): Promise<number> {
+    // A customer saved with only an address is named after its street. With neither, nothing is made.
+    const name = f.name.trim() || f.address.split(',')[0].trim();
+    if (!name) throw new OdooError('A customer needs a name.', 'server');
     const pf = await this.partnerFields();
-    const vals: Record<string, unknown> = { name: f.name, phone: f.phone || false, email: f.email || false, ...filled(addressVals(f.address)), ...(await regionVals(this, f.address)), comment: f.notes ? escapeHtml(f.notes) : false };
+    const vals: Record<string, unknown> = { name, phone: f.phone || false, email: f.email || false, ...filled(addressVals(f.address)), ...(await regionVals(this, f.address)), comment: f.notes ? escapeHtml(f.notes) : false };
     if (pf.includes('customer_rank')) vals.customer_rank = 1;
     return (await this.call('res.partner', 'create', [vals])) as number;
   }
@@ -457,7 +460,9 @@ export class OdooClient {
   /** Sends a customer's changed name, phone, email, address or notes to Odoo. */
   async writePartner(id: number, f: Partial<CustomerFields>): Promise<unknown> {
     const vals: Record<string, unknown> = {};
-    for (const k of ['name', 'phone', 'email'] as const) if (f[k] !== undefined) vals[k] = f[k] || false;
+    for (const k of ['phone', 'email'] as const) if (f[k] !== undefined) vals[k] = f[k]!.trim() || false;
+    // Odoo's customer keeps its name: a blank or space-only name is never sent.
+    if (f.name !== undefined && f.name.trim()) vals.name = f.name.trim();
     if (f.address !== undefined) Object.assign(vals, addressVals(f.address));
     if (f.notes !== undefined) vals.comment = f.notes ? escapeHtml(f.notes) : false;
     const done = await this.call('res.partner', 'write', [[id], vals]);
