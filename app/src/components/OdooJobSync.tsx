@@ -115,7 +115,7 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
       }
 
       // 2b. Notes, steps (On my way, Arrived, Work done) and Close job changed on the phone.
-      for (const job of latest.current.jobsApi.jobs.filter((j) => jobChanged(j) && !madeNow.includes(j.odooJob!.id) && now() - (failed.current.get(`edit:${j.id}`) ?? 0) > RETRY_MS).slice(0, BATCH)) {
+      for (const job of latest.current.jobsApi.jobs.filter((j) => !j.odooGone && jobChanged(j) && !madeNow.includes(j.odooJob!.id) && now() - (failed.current.get(`edit:${j.id}`) ?? 0) > RETRY_MS).slice(0, BATCH)) {
         try {
           latest.current.jobsApi.setOdooSent(job.id, await pushJobChanges(client, job, (sent) => latest.current.jobsApi.setOdooSent(job.id, sent)));
         } catch (e) {
@@ -125,7 +125,7 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
       }
 
       // 3. What Odoo says now: the time and worker set by whoever dispatches.
-      const sent = latest.current.jobsApi.jobs.filter((j) => j.odooJob && j.status === 'open');
+      const sent = latest.current.jobsApi.jobs.filter((j) => j.odooJob && !j.odooGone && j.status === 'open');
       const model = sent[0]?.odooJob!.model;
       const states = model ? await readJobStates(client, model, sent.filter((j) => j.odooJob!.model === model).map((j) => j.odooJob!.id)) : [];
       const me = myId(client);
@@ -136,6 +136,13 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
         const job = sent.find((j) => j.odooJob!.id === st.id)!;
         const id = `odoo-${st.id}`;
         const v = S2.appointments.find((a) => a.id === id);
+        if (st.deleted && job.odooSent && jobChanged(job)) {
+          // Deleted in Odoo, but the phone has changes that never went out: keep the job so they aren't lost, and say so on it.
+          latest.current.jobsApi.markOdooGone(job.id);
+          drop.push(...S2.appointments.filter((a) => a.id === id).map((a) => a.id));
+          log.warn('odoo', `job ${job.id} kept: ${job.odooJob!.name} was deleted in Odoo, but it has changes not sent`);
+          continue;
+        }
         if (st.deleted) {
           // Deleted in Odoo: the phone's copy and its visits go too, so Today stops showing it.
           drop.push(...S2.appointments.filter((a) => a.id === id || a.jobId === job.id).map((a) => a.id));

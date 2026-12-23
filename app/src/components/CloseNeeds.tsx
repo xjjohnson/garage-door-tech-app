@@ -10,7 +10,7 @@ import { colors, fs } from '../theme';
  * empty (read when the page opens), and Odoo's reason when it refused the close.
  * Shows nothing when this Odoo has no required fields, so Close job is as before.
  */
-export function CloseNeeds({ job }: { job: Pick<Job, 'status' | 'odooJob' | 'odooSent'> }) {
+export function CloseNeeds({ job }: { job: Pick<Job, 'status' | 'odooJob' | 'odooSent' | 'odooGone'> }) {
   const { client } = useOdoo();
   const [missing, setMissing] = useState<string[]>([]);
   const ref = job.odooJob;
@@ -31,9 +31,14 @@ export function CloseNeeds({ job }: { job: Pick<Job, 'status' | 'odooJob' | 'odo
     };
   }, [client, ref?.id, ref?.model, job.status]);
   const refused = job.status === 'done' ? job.odooSent?.closeNeeds : undefined;
-  if (!refused && missing.length === 0) return null;
+  if (!refused && missing.length === 0 && !job.odooGone) return null;
   return (
     <>
+      {job.odooGone ? (
+        <Text style={{ color: colors.stop, fontWeight: '800', fontSize: fs(16) }} testID="job-odoo-gone">
+          This job was deleted in Odoo. Your changes on the phone were not sent. Check it in Odoo, then remove the job here if it should be gone.
+        </Text>
+      ) : null}
       {refused ? (
         <Text style={{ color: colors.stop, fontWeight: '800', fontSize: fs(16) }} testID="job-close-refused">
           {closeRefusal(refused)}
