@@ -53,5 +53,5 @@ const useStyles = makeStyles(() => ({
   stack: { gap: sp(12) },
   note: { fontSize: fs(16), color: colors.muted, lineHeight: fs(22) },
   btn: { minHeight: touch.min, borderRadius: rad(14), backgroundColor: colors.selected, alignItems: 'center', justifyContent: 'center', padding: sp(14) },
-  btnText: { fontSize: type.body, fontWeight: '800', color: '#fff' },
+  btnText: { fontSize: type.body, fontWeight: '800', color: colors.onSelected },
 }));

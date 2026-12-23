@@ -90,7 +90,7 @@ const useStyles = makeStyles(() => ({
   warn: { fontSize: fs(16), color: colors.stop, lineHeight: fs(22) },
   count: { fontSize: fs(16), color: colors.text, fontWeight: '700', lineHeight: fs(22) },
   btn: { minHeight: touch.min, borderRadius: rad(14), backgroundColor: colors.selected, alignItems: 'center', justifyContent: 'center', padding: sp(14) },
-  btnText: { fontSize: type.body, fontWeight: '800', color: '#fff' },
+  btnText: { fontSize: type.body, fontWeight: '800', color: colors.onSelected },
   ghost: { minHeight: touch.min, alignItems: 'center', justifyContent: 'center' },
   ghostText: { fontSize: type.body, fontWeight: '700', color: colors.muted },
 }));

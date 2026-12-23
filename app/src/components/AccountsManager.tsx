@@ -400,7 +400,7 @@ const useStyles = makeStyles(() => ({
   pill: { paddingHorizontal: sp(10), paddingVertical: sp(3), borderRadius: 99, backgroundColor: colors.border },
   pillText: { fontSize: fs(12), fontWeight: '800', color: colors.text, letterSpacing: 0.4 },
   pillOk: { backgroundColor: colors.ok },
-  pillOkText: { color: '#FFFFFF' },
+  pillOkText: { color: colors.onSelected },
   pillWarn: { backgroundColor: colors.warnBg },
   pillWarnText: { color: colors.warn },
   chev: { fontSize: fs(28), color: colors.muted },

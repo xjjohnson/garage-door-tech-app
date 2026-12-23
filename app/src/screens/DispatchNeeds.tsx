@@ -50,9 +50,9 @@ const useStyles = makeStyles(() => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: sp(8), marginBottom: sp(6) },
   title: { fontSize: fs(16), fontWeight: '800', color: colors.text },
   pill: { minWidth: 26, paddingHorizontal: sp(8), paddingVertical: sp(2), borderRadius: 13, alignItems: 'center' },
-  red: { backgroundColor: '#FDE4E4' },
-  amber: { backgroundColor: '#FDF0D6' },
+  red: { backgroundColor: colors.stopBg },
+  amber: { backgroundColor: colors.warnBg },
   pillText: { fontSize: fs(14), fontWeight: '800' },
-  redText: { color: '#B3202A' },
-  amberText: { color: '#8A5A00' },
+  redText: { color: colors.stop },
+  amberText: { color: colors.warn },
 }));

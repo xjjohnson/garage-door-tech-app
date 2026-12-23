@@ -29,7 +29,7 @@ export function KeyBanner() {
 
 const useStyles = makeStyles(() => ({
   wrap: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.warn, paddingBottom: sp(3), paddingHorizontal: sp(4), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: sp(3) },
-  text: { flex: 1, color: '#FFFFFF', fontSize: fs(14), fontWeight: '800' },
-  button: { backgroundColor: '#FFFFFF', paddingVertical: sp(2), paddingHorizontal: sp(4), borderRadius: 8 },
+  text: { flex: 1, color: colors.onWarn, fontSize: fs(14), fontWeight: '800' },
+  button: { backgroundColor: colors.onWarn, paddingVertical: sp(2), paddingHorizontal: sp(4), borderRadius: 8 },
   buttonText: { color: colors.warn, fontSize: fs(14), fontWeight: '800' },
 }));

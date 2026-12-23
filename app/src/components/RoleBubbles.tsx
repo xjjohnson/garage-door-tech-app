@@ -56,7 +56,7 @@ const useStyles = makeStyles(() => ({
   bubble: { alignItems: 'center', justifyContent: 'center', gap: sp(2), elevation: 3, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
   ring: { borderWidth: 4, borderColor: colors.card, elevation: 6 },
   pressed: { opacity: 0.85 },
-  badge: { position: 'absolute', top: 0, right: 0, minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 7, backgroundColor: '#D32F2F', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  badgeText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  badge: { position: 'absolute', top: 0, right: 0, minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 7, backgroundColor: colors.stop, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: colors.onStop, fontSize: 13, fontWeight: '800' },
   label: { color: '#FFFFFF', fontWeight: '800' },
 }));

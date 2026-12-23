@@ -34,5 +34,5 @@ export function DatabaseBanner() {
 
 const useStyles = makeStyles(() => ({
   wrap: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.warn, paddingVertical: sp(3), alignItems: 'center' },
-  text: { color: '#FFFFFF', fontSize: fs(13), fontWeight: '800' },
+  text: { color: colors.onWarn, fontSize: fs(13), fontWeight: '800' },
 }));

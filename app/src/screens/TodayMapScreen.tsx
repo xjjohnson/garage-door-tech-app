@@ -512,6 +512,6 @@ const useDotStyle = makeStyles(() => ({
   done: { backgroundColor: colors.info },
   owed: { backgroundColor: colors.warnBg },
   quote: { backgroundColor: colors.card },
-  unassigned: { backgroundColor: colors.card, borderColor: '#B3261E' },
-  late: { backgroundColor: '#B3261E', borderColor: '#B3261E' },
+  unassigned: { backgroundColor: colors.card, borderColor: colors.stop },
+  late: { backgroundColor: colors.stop, borderColor: colors.stop },
 }));
