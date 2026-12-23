@@ -36,7 +36,10 @@ export interface OdooTask {
   id: number;
   name: string;
   customer: string;
+  /** The customer's Odoo contact (res.partner id). */
   customerId?: number;
+  /** The Field Service location's own name (usually the street address), when it isn't the customer's name. */
+  place?: string;
   phone: string;
   address: string;
   /** Planned start, ms, if set. */
@@ -147,17 +150,27 @@ export function windowOf(r: Record<string, unknown>): number | undefined {
   return a !== undefined && b !== undefined && b > a ? Math.round((b - a) / 60_000) : 0;
 }
 
-export function orderToTask(r: Record<string, unknown>, locs: Record<string, unknown>[]): OdooTask {
+/**
+ * A Field Service order as a job. Its location is the house, usually named after the street; the customer is
+ * the location's owner, who also has the phone number when the house has none of its own.
+ */
+export function orderToTask(r: Record<string, unknown>, locs: Record<string, unknown>[], owners: Record<string, unknown>[] = []): OdooTask {
   const lid = Array.isArray(r.location_id) ? (r.location_id[0] as number) : undefined;
   const l = locs.find((x) => x.id === lid) ?? {};
   const address = [str(l.street), [str(l.city), str(l.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const start = odooTime(r.scheduled_date_start) ?? odooTime(r.date_start);
+  const ownerId = Array.isArray(l.owner_id) ? (l.owner_id[0] as number) : undefined;
+  const owner = owners.find((o) => o.id === ownerId) ?? {};
+  const place = Array.isArray(r.location_id) ? str(r.location_id[1]) : '';
+  const customer = str(owner.name) || (Array.isArray(l.owner_id) ? str(l.owner_id[1]) : '') || place;
   const notes = [str(r.description), plainText(str(r.todo))].filter(Boolean).join('\n');
   return {
     id: r.id as number,
     name: str(r.name),
-    customer: Array.isArray(r.location_id) ? str(r.location_id[1]) : '',
-    phone: str(l.mobile) || str(l.phone),
+    customer,
+    ...(ownerId ? { customerId: ownerId } : {}),
+    ...(place && place !== customer ? { place } : {}),
+    phone: str(l.mobile) || str(l.phone) || str(owner.mobile) || str(owner.phone),
     address,
     ...(start !== undefined ? { start } : {}),
     ...(odooTime(r.date_start) !== undefined ? { arrivedAt: odooTime(r.date_start) } : {}),
@@ -178,6 +191,7 @@ export function taskToAppointment(t: OdooTask, now: number, existing?: Appointme
     minutes: existing?.minutes ?? 60,
     ...(t.windowMinutes ? { windowMinutes: t.windowMinutes } : existing?.windowMinutes && t.windowMinutes === undefined ? { windowMinutes: existing.windowMinutes } : {}),
     ...(existing?.customerId ? { customerId: existing.customerId } : {}),
+    ...(t.customerId ? { partnerId: t.customerId } : {}),
     ...(existing?.jobId ? { jobId: existing.jobId } : {}),
     name: t.customer || t.name,
     address: t.address,

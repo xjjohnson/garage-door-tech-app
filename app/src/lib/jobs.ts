@@ -41,6 +41,8 @@ interface JobBase extends JobDetails {
   accepted?: AcceptedQuote;
   /** The customer this job belongs to (src/lib/customers.ts). Set for every job once customers load. */
   customerId?: string;
+  /** The customer's Odoo contact (res.partner id), for a job that came from Odoo: it links to that customer, never to a new one. */
+  partnerId?: number;
   /** The safety check and the repairs it found (src/lib/inspection.ts). */
   inspection?: Inspection;
   /** The sales order made in Odoo from the accepted option (src/lib/odooSales.ts). */
@@ -240,6 +242,7 @@ export function parseJobs(raw: string | null): Job[] {
       summaryDetail: str(j.summaryDetail),
       ...(parseAccepted(j.accepted) ? { accepted: parseAccepted(j.accepted) } : {}),
       ...(typeof j.customerId === 'string' && j.customerId ? { customerId: j.customerId } : {}),
+      ...(typeof j.partnerId === 'number' ? { partnerId: j.partnerId } : {}),
       ...(parseInspection(j.inspection) ? { inspection: parseInspection(j.inspection) } : {}),
       ...(parseRef(j.odooOrder) ? { odooOrder: parseRef(j.odooOrder) } : {}),
       ...(typeof j.quoteSignatureSent === 'string' && j.quoteSignatureSent ? { quoteSignatureSent: j.quoteSignatureSent } : {}),

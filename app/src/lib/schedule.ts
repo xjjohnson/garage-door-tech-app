@@ -21,6 +21,8 @@ export interface Appointment {
   /** Length in minutes. */
   minutes: number;
   customerId?: string;
+  /** The customer's Odoo contact (res.partner id), for a visit pulled from Odoo. */
+  partnerId?: number;
   jobId?: string;
   name: string;
   address: string;
@@ -223,6 +225,7 @@ export function parseSchedule(raw: string | null | unknown[]): Appointment[] {
         start: a.start,
         minutes: typeof a.minutes === 'number' && a.minutes > 0 ? a.minutes : 60,
         ...(typeof a.customerId === 'string' && a.customerId ? { customerId: a.customerId } : {}),
+        ...(typeof a.partnerId === 'number' ? { partnerId: a.partnerId } : {}),
         ...(typeof a.jobId === 'string' && a.jobId ? { jobId: a.jobId } : {}),
         name: str(a.name),
         address: str(a.address),

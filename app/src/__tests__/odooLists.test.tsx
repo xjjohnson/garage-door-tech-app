@@ -232,7 +232,8 @@ describe('Odoo lists on Sales', () => {
     await settle();
     expect(screen.getByTestId('odoo-record-chip')).toHaveTextContent(/Overdue/);
     expect(screen.getByTestId('odoo-record-payments')).toHaveTextContent(/Cash.*\$100/);
-    expect(screen.getByTestId('odoo-record-details')).toHaveTextContent(/Pat Smith/);
+    // The customer is named once, at the top, not again in a details card.
+    expect(screen.getAllByText(/Pat Smith/)).toHaveLength(1);
     await fireEvent.press(screen.getByTestId('odoo-record-pay'));
     await settle();
     // Odoo's own journals are the choices.

@@ -10,6 +10,7 @@
  * Renders nothing.
  */
 import { useCallback, useEffect, useRef } from 'react';
+import { namedAfterHouse } from '../lib/customers';
 import { log } from '../lib/log';
 import { onSyncNow } from '../lib/syncNow';
 import { applyState, canSendJobs, createOdooJob, jobChanged, myId, orphanVisits, partnerFor, pullSchedule, pushJobChanges, readJobStates, sentAtCreate, shouldSend, visitId, writeVisit } from '../lib/odooJobs';
@@ -169,6 +170,11 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
       // 4. The rest of my schedule: every open job given to me in Odoo with a time.
       if (me) {
         const mine = await client.myTasks();
+        // Jobs opened before 0.8.32 took the house's name as the customer's: put the customer's own name on them (on the phone only).
+        for (const t of mine) {
+          const j = latest.current.jobsApi.jobs.find((x) => x.odooJob?.id === t.id && namedAfterHouse(x, t));
+          if (j) latest.current.jobsApi.setPartner(j.id, { partnerId: t.customerId!, customer: t.customer, phone: t.phone });
+        }
         const linked = new Set([...latest.current.jobsApi.jobs.flatMap((j) => (j.odooJob ? [j.odooJob.id] : [])), ...madeNow]);
         const visits = S2.appointments.filter((a) => !drop.includes(a.id)).map((a) => add.find((x) => x.id === a.id) ?? a);
         const pulled = pullSchedule([...visits, ...add.filter((x) => !visits.some((a) => a.id === x.id))], mine, linked, now());

@@ -153,9 +153,10 @@ export function OdooJobsList({ filter, search, owedJobIds, noInvoiceOnly, now = 
                   chip={chip}
                   tone={chip === 'Waiting for payment' ? (layouts.jobRows === 'card' ? 'on' : 'warn') : started || chip === 'Paid' ? 'on' : 'plain'}
                   name={t.customer || t.name}
-                  address={t.address}
+                  address={t.customer ? t.address : undefined}
                   what={whatOf(t)}
-                  note={when !== undefined ? `${day} ${formatTime(when)}` : 'No date'}
+                  // The day is already the heading, and the time already in the side column: don't say them twice.
+                  note={layouts.jobsGroup !== 'day' ? (when !== undefined ? `${day} ${formatTime(when)}` : 'No date') : when !== undefined && !layouts.jobsRail ? formatTime(when) : undefined}
                   onPress={() => openJob(t)}
                   testID={`odoo-job-${t.id}`}
                 />,

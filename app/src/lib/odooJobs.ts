@@ -563,6 +563,7 @@ export function pullSchedule(visits: Appointment[], mine: OdooTask[], linked: Se
       start: t.start,
       minutes: t.minutes ?? v?.minutes ?? 60,
       ...(t.windowMinutes !== undefined ? { windowMinutes: t.windowMinutes || undefined } : {}),
+      ...(t.customerId ? { partnerId: t.customerId } : {}),
       name: t.customer || v?.name || t.name,
       address: t.address || v?.address || '',
       phone: t.phone || v?.phone || '',
@@ -571,7 +572,7 @@ export function pullSchedule(visits: Appointment[], mine: OdooTask[], linked: Se
       updatedAt: now,
       syncedAt: now,
     };
-    if (v && v.start === next.start && v.minutes === next.minutes && (v.windowMinutes ?? 0) === (next.windowMinutes ?? 0) && v.name === next.name && v.address === next.address && v.phone === next.phone && v.what === next.what && v.odooName === next.odooName) continue;
+    if (v && v.start === next.start && v.minutes === next.minutes && (v.windowMinutes ?? 0) === (next.windowMinutes ?? 0) && v.name === next.name && v.address === next.address && v.phone === next.phone && v.what === next.what && v.odooName === next.odooName && v.partnerId === next.partnerId) continue;
     add.push(next);
   }
   for (const v of visits) {

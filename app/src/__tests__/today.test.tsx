@@ -100,7 +100,7 @@ describe('new job and the job hub', () => {
     expect(job).toEqual(expect.objectContaining({ customer: 'Sam Ortiz', address: '9 Oak Ave', what: 'Opener' }));
 
     expect(screen.getByTestId('job-step-onMyWay').props.accessibilityLabel).toBe('On my way, next');
-    await fireEvent.press(screen.getByTestId('job-next'));
+    await fireEvent.press(screen.getByTestId('job-step-onMyWay'));
     // It asks how many minutes away first: pick from the list, or Custom and type any number.
     await fireEvent.press(screen.getByTestId('job-omw-custom'));
     await fireEvent.changeText(screen.getByTestId('job-omw-custom-input'), '25');
@@ -108,10 +108,10 @@ describe('new job and the job hub', () => {
     expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/^sms:5552223333\?body=Hi%20Sam.*25%20minutes/));
     expect(screen.getByTestId('job-step-onMyWay').props.accessibilityLabel).toBe('On my way, done');
 
-    await fireEvent.press(screen.getByTestId('job-next'));
+    await fireEvent.press(screen.getByTestId('job-step-arrived'));
     expect(screen.getByTestId('job-step-arrived').props.accessibilityLabel).toBe('Arrived, done');
     expect(parseJobs(await AsyncStorage.getItem(JOBS_STORAGE_KEY))[0].steps?.arrivedAt).toEqual(expect.any(Number));
-    // Tapping I'm here switches the page to the Work tab; the bottom button reads Next: inspect.
+    // Tapping I'm here switches the page to the Work tab. The steps are the only buttons that move the job along.
     expect(screen.getByTestId('job-open-inspection')).toBeTruthy();
     expect(screen.queryByTestId('job-next')).toBeNull();
   });

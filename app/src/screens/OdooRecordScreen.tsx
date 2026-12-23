@@ -165,13 +165,11 @@ export function OdooRecordScreen({ kind, id, now = Date.now }: { kind: ListKind;
   const open = (k: ListKind, r: LinkedRecord) => router.push({ pathname: '/odoo-record/[kind]/[id]', params: { kind: k, id: String(r.id) } });
 
   const details: [string, string][] = [
-    ['Customer', rec.customer],
-    ['Date', rec.date ? formatJobDate(rec.date) : ''],
-    quote ? ['Good until', extras?.expires ? formatJobDate(extras.expires) : ''] : ['Due', rec.due ? formatJobDate(rec.due) : ''],
+    // The customer, dates and reference are at the top of the page already.
+    ['Good until', quote && extras?.expires ? formatJobDate(extras.expires) : ''],
     ['Payment terms', extras?.terms ?? ''],
     ['Salesperson', extras?.salesperson ?? ''],
     ['Quote template', extras?.template ?? ''],
-    ['Reference', rec.ref ?? ''],
     ['Source', (extras?.origin ?? '').replace(/\s*Johnsons\s+\S+/g, '').trim()],
     ['Signed', extras?.signedBy ? `${extras.signedBy}${extras.signedAt ? ` · ${formatJobDate(extras.signedAt)}` : ''}` : ''],
   ];
@@ -210,11 +208,11 @@ export function OdooRecordScreen({ kind, id, now = Date.now }: { kind: ListKind;
           ),
         )}
         <View style={styles.line}>
-          <Text style={styles.lineLabel}>Before tax</Text>
+          <Text style={[styles.lineText, styles.lineLabel]}>Before tax</Text>
           <Text style={styles.lineValue}>{formatMoney(rec.untaxed)}</Text>
         </View>
         <View style={styles.line}>
-          <Text style={styles.lineLabel}>Tax</Text>
+          <Text style={[styles.lineText, styles.lineLabel]}>Tax</Text>
           <Text style={styles.lineValue}>{formatMoney(rec.tax)}</Text>
         </View>
         <View style={styles.line}>
