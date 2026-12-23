@@ -63,6 +63,8 @@ function fakeOdoo() {
         return reply([{ id: 700, name: 'S00012' }]);
       case 'sale.order.line.search_read':
         return reply([{ id: 801 }, { id: 802 }, { id: 803 }]);
+      case 'account.move.search':
+        return reply([]);
       case 'account.move.create': {
         const lines = (args[0] as { invoice_line_ids: [number, number, { price_unit: number; quantity: number }][] }).invoice_line_ids;
         const total = Math.round(lines.reduce((n, [, , v]) => n + v.price_unit * v.quantity, 0) * 100);

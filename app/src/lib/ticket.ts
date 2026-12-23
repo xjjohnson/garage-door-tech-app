@@ -6,9 +6,9 @@
  * discounts, and the phone shows Odoo's totals. Kept free of React so it can
  * be tested directly.
  */
-import { Discount, discountKey, discountLineName, parseDiscount } from './discounts';
+import { Discount, discountKey, discountLineName, MAX_PCT, parseDiscount } from './discounts';
 import type { OdooClient } from './odoo';
-import { lineValues, OdooRef, parseRef, serviceProduct } from './odooSales';
+import { fallbackProducts, lineValues, OdooRef, parseRef } from './odooSales';
 import { type PlanWho, soldPlan } from './odooPlanSales';
 import { termsNote } from './odooSettings';
 import { At, AutoHeadings, findSame, hasSections, insertLine, orderLines, paymentsHeading, planHeading, signKey } from './ticketSections';
@@ -365,7 +365,9 @@ export function setTerms(t: Ticket, on: boolean): Ticket {
 
 export function setDiscount(t: Ticket, discount: Discount | undefined): Ticket {
   const { discount: _old, ...rest } = t;
-  return discount ? { ...rest, discount } : rest;
+  if (!discount) return rest;
+  // Never more than 100% off, whatever calls this (more would pay the customer).
+  return { ...rest, discount: discount.pct !== undefined ? { ...discount, pct: Math.min(Math.max(discount.pct, 0), MAX_PCT) } : discount };
 }
 
 /** Adds a note or a section heading (text only, no price) after what's there. */
@@ -459,8 +461,7 @@ export async function syncTicket(client: OdooClient, partnerId: number, t: Ticke
 
 async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, ref: string, now: number, auto?: AutoHeadings, who?: PlanWho): Promise<{ order: OdooRef; totals: TicketTotals; depositsSaved: string; planSaved: string }> {
   const lines = toQuoteLines(t);
-  const needService = lines.some((l) => l.cents !== 0 && !l.productId);
-  const service = needService ? await serviceProduct(client) : 0;
+  const fallback = await fallbackProducts(client, lines, {});
   // Notes and sections keep their place among the priced lines, so the quotation in Odoo reads the way the ticket does.
   const priced = lines;
   let at = 0;
@@ -474,11 +475,11 @@ async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, r
     if (isText(l)) body.push({ display_type: l.kind === 'note' ? 'line_note' : 'line_section', name: l.name });
     else {
       const q = priced[at++];
-      if (q) body.push(...lineValues([l.planFee && sold ? { ...q, productId: sold.productId } : q], {}, () => service, 'product_uom_qty'));
+      if (q) body.push(...lineValues([l.planFee && sold ? { ...q, productId: sold.productId } : q], {}, fallback, 'product_uom_qty'));
     }
   }
   // A dollar discount is the last quote line, after the others.
-  for (; at < priced.length; at++) body.push(...lineValues([priced[at]], {}, () => service, 'product_uom_qty'));
+  for (; at < priced.length; at++) body.push(...lineValues([priced[at]], {}, fallback, 'product_uom_qty'));
   // The plan note and the deposit notes go last; on a ticket with sections a closing heading keeps them apart from the repairs.
   const tail = [...planLineNotes(t), ...depositNotes(t)];
   const vals = [...body, ...(sectioned && tail.length ? [{ display_type: 'line_section', name: paymentsHeading(auto) }] : []), ...tail];
@@ -518,6 +519,9 @@ async function syncTicketNow(client: OdooClient, partnerId: number, t: Ticket, r
 export async function confirmTicket(client: OdooClient, order: OdooRef, ref?: string): Promise<void> {
   const [row] = (await client.call('sale.order', 'read', [[order.id]], { fields: ['state'] })) as { state?: string }[];
   if (row?.state !== 'draft' && row?.state !== 'sent') return;
+  // A quotation with nothing on it stays a quotation: confirming it would make an empty sales order.
+  const lineCount = (await client.call('sale.order.line', 'search_count', [[['order_id', '=', order.id], ['display_type', '=', false]]])) as number;
+  if (lineCount === 0) return;
   if (ref !== undefined) await client.call('sale.order', 'write', [[order.id], { client_order_ref: ref || false }]);
   await client.call('sale.order', 'action_confirm', [[order.id]]);
 }

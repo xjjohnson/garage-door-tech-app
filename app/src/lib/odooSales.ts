@@ -82,19 +82,16 @@ export const odooPaymentLabel = (s: string) => ODOO_PAY_LABEL[s] ?? s;
 const toCents = (v: unknown) => (typeof v === 'number' ? Math.round(v * 100) : 0);
 
 /** Order or invoice line values for the phone's lines. Lines with nothing to charge are left out. */
-export function lineValues(lines: QuoteLine[], links: Record<string, OdooLink>, serviceProduct: () => number, qtyField: 'product_uom_qty' | 'quantity'): Record<string, unknown>[] {
+export function lineValues(lines: QuoteLine[], links: Record<string, OdooLink>, serviceProduct: (taxable: boolean) => number, qtyField: 'product_uom_qty' | 'quantity'): Record<string, unknown>[] {
   return lines
     .filter((l) => l.display || l.cents !== 0)
     .map((l) => {
       if (l.display) return { display_type: l.display === 'note' ? 'line_note' : 'line_section', name: l.label };
       const linked = l.key ? links[l.key]?.id : undefined;
       const qty = l.qty && l.qty > 0 ? l.qty : 1;
-      return { product_id: linked ?? l.productId ?? serviceProduct(), name: l.label, [qtyField]: qty, price_unit: l.cents / qty / 100, ...(l.discountPct ? { discount: l.discountPct } : {}) };
+      return { product_id: linked ?? l.productId ?? serviceProduct(!!l.taxable), name: l.label, [qtyField]: qty, price_unit: l.cents / qty / 100, ...(l.discountPct ? { discount: l.discountPct } : {}) };
     });
 }
-
-/** Lines that need the fallback service product. */
-const needsService = (lines: QuoteLine[], links: Record<string, OdooLink>) => lines.some((l) => l.cents !== 0 && !(l.key && links[l.key]) && !l.productId);
 
 /** What the catch-all service product is called. Older Odoos made it "Garage door service"; that name alone is changed, and one the owner renamed is left as it is. */
 export const SERVICE_PRODUCT_NAME = 'Service';
@@ -116,9 +113,27 @@ export async function serviceProduct(client: OdooClient): Promise<number> {
   return (await client.call('product.product', 'create', [{ name: SERVICE_PRODUCT_NAME, default_code: SERVICE_PRODUCT_CODE, type: 'service', sale_ok: true, list_price: 0, taxes_id: [[6, 0, []]] }])) as number;
 }
 
+/** The product a part with no Odoo product goes in as. It has no tax set by the app, so Odoo applies the company's normal sales tax. */
+export const PARTS_PRODUCT_CODE = 'GDT-PARTS';
+export const PARTS_PRODUCT_NAME = 'Parts';
+
+/** Finds, or makes the first time, the shared "Parts" product. Its sales tax is left to Odoo's own default, so the app never works out tax. */
+export async function partsProduct(client: OdooClient): Promise<number> {
+  const found = (await client.call('product.product', 'search', [[['default_code', '=', PARTS_PRODUCT_CODE]]], { limit: 1 })) as number[];
+  if (found[0]) return found[0];
+  return (await client.call('product.product', 'create', [{ name: PARTS_PRODUCT_NAME, default_code: PARTS_PRODUCT_CODE, type: 'consu', sale_ok: true, purchase_ok: false, list_price: 0 }])) as number;
+}
+
+/** Looks up the shared Service and Parts products only when a line needs one, and returns the picker lineValues wants. */
+export async function fallbackProducts(client: OdooClient, lines: QuoteLine[], links: Record<string, OdooLink>): Promise<(taxable: boolean) => number> {
+  const open = lines.filter((l) => l.cents !== 0 && !l.display && !(l.key && links[l.key]) && !l.productId);
+  const service = open.some((l) => !l.taxable) ? await serviceProduct(client) : 0;
+  const parts = open.some((l) => l.taxable) ? await partsProduct(client) : 0;
+  return (taxable) => (taxable ? parts : service);
+}
+
 async function prepare(client: OdooClient, lines: QuoteLine[], links: Record<string, OdooLink>, qtyField: 'product_uom_qty' | 'quantity') {
-  const service = needsService(lines, links) ? await serviceProduct(client) : 0;
-  return lineValues(lines, links, () => service, qtyField);
+  return lineValues(lines, links, await fallbackProducts(client, lines, links), qtyField);
 }
 
 /** The order's customer reference: the tier first ("Better · 12 Elm St"), so reports can tell which option sold. */
@@ -145,7 +160,9 @@ export async function sendOrder(client: OdooClient, partnerId: number, lines: Qu
   }
   const [state] = (await client.call('sale.order', 'read', [[id]], { fields: ['state'] })) as { state?: string }[];
   // An order that was already confirmed (found again after a lost reply) is not confirmed twice.
-  if (!state?.state || state.state === 'draft' || state.state === 'sent') await client.call('sale.order', 'action_confirm', [[id]]);
+  // An order with nothing on it (every line was $0) stays a quotation instead of becoming an empty sales order.
+  const filled = order_line.length > 0;
+  if (filled && (!state?.state || state.state === 'draft' || state.state === 'sent')) await client.call('sale.order', 'action_confirm', [[id]]);
   const [row] = (await client.call('sale.order', 'read', [[id]], { fields: ['name'] })) as { name?: string }[];
   return { id, name: row?.name ?? `#${id}` };
 }
@@ -190,9 +207,18 @@ export async function sendInvoice(client: OdooClient, partnerId: number, lines: 
       // The order's note is a nice-to-have; the invoice goes out clean.
     }
   }
-  const moveVals = { move_type: 'out_invoice', partner_id: partnerId, ref: ref || false, narration, ...(shipId ? { partner_shipping_id: shipId } : {}), ...(order ? { invoice_origin: order.name } : {}), invoice_line_ids: vals.map((v) => [0, 0, v]) };
+  // Without the add-on the phone's own id goes in the invoice's Source Document (after the order's name), the same way orders do it, so a resend can find the first invoice.
+  const useAddon = !!requestId && addonHas('request_ids');
+  const mark = requestId ? `${ORDER_MARK} ${requestId}` : '';
+  const origin = [order?.name, !useAddon && mark ? mark : ''].filter(Boolean).join(' ');
+  const moveVals = { move_type: 'out_invoice', partner_id: partnerId, ref: ref || false, narration, ...(shipId ? { partner_shipping_id: shipId } : {}), ...(origin ? { invoice_origin: origin } : {}), invoice_line_ids: vals.map((v) => [0, 0, v]) };
   // With the add-on the request id makes a resend after a lost reply return the first invoice. Posting an already posted invoice does nothing.
-  const id = requestId && addonHas('request_ids') ? await createOnce(client, 'account.move', requestId, moveVals) : ((await client.call('account.move', 'create', [moveVals])) as number);
+  let id: number;
+  if (requestId && useAddon) id = await createOnce(client, 'account.move', requestId, moveVals);
+  else {
+    const there = mark ? ((await client.call('account.move', 'search', [[['move_type', '=', 'out_invoice'], ['invoice_origin', 'ilike', mark]]], { limit: 1 })) as number[]) : [];
+    id = there[0] ?? ((await client.call('account.move', 'create', [moveVals])) as number);
+  }
   await postMove(client, id);
   if (fsmOrderId) {
     await linkInvoiceToJob(client, id, fsmOrderId);
@@ -245,9 +271,11 @@ export async function linkRelatedJobs(client: Pick<OdooClient, 'call'>, moveId: 
  */
 export async function postMove(client: Pick<OdooClient, 'call'>, id: number): Promise<void> {
   // Odoo refuses a manual post of a move set to auto-post on a date, so switch that off first (when this Odoo has the field).
+  let alreadyPosted = false;
   const clearAutoPost = async (): Promise<boolean> => {
     try {
-      const [row] = (await client.call('account.move', 'read', [[id]], { fields: ['auto_post'] })) as { auto_post?: unknown }[];
+      const [row] = (await client.call('account.move', 'read', [[id]], { fields: ['auto_post', 'state'] })) as { auto_post?: unknown; state?: unknown }[];
+      if (row && row.state !== undefined && row.state !== 'draft') alreadyPosted = true;
       if (!row || row.auto_post === undefined || row.auto_post === 'no' || row.auto_post === false) return false;
       await client.call('account.move', 'write', [[id], { auto_post: 'no' }]);
       return true;
@@ -256,6 +284,8 @@ export async function postMove(client: Pick<OdooClient, 'call'>, id: number): Pr
     }
   };
   await clearAutoPost();
+  // An invoice found again after a lost reply is already posted: nothing to do.
+  if (alreadyPosted) return;
   try {
     await client.call('account.move', 'action_post', [[id]]);
   } catch (e) {
@@ -355,6 +385,10 @@ export async function sendPayments(client: OdooClient, invoiceId: number, paymen
       sent.push(p.id);
       continue;
     }
+    // Nothing goes to Odoo for $0, or for more than the invoice still owes: it stays on the phone, flagged, so a person looks at it.
+    if (!(p.amount > 0)) throw new Error('A $0 payment was not sent to Odoo. Remove it and record the real amount.');
+    const owed = await invoiceOwed(client, invoiceId);
+    if (owed !== undefined && p.amount > owed) throw new Error(`This payment is more than the ${formatMoney(owed)} the invoice still owes, so it was not sent to Odoo. Fix the amount.`);
     journals ??= (await client.call('account.journal', 'search_read', [[['type', 'in', ['bank', 'cash']]]], { fields: ['name', 'type'], order: 'id asc', limit: 50 })) as { id: number; name: string; type: string }[];
     const journal = pickJournal(journals ?? [], p.method);
     if (!journal) throw new Error('Odoo has no bank or cash journal to record payments in.');
@@ -375,6 +409,16 @@ export async function sendPayments(client: OdooClient, invoiceId: number, paymen
     sent.push(p.id);
   }
   return sent;
+}
+
+/** What Odoo says is still owed on the invoice, in cents; undefined when Odoo can't say. */
+async function invoiceOwed(client: Pick<OdooClient, 'call'>, invoiceId: number): Promise<number | undefined> {
+  try {
+    const [r] = (await client.call('account.move', 'read', [[invoiceId]], { fields: ['amount_residual'] })) as { amount_residual?: unknown }[];
+    return r && typeof r.amount_residual === 'number' ? Math.round(r.amount_residual * 100) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether Odoo says the invoice has nothing left to pay. When Odoo can't say, it counts as not settled. */
