@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { OdooFiles } from '../components/OdooFiles';
-import { customerTargets, kindOf, listFiles } from '../lib/odooFiles';
+import { customerTargets, kindOf, listFiles, photoUri, runLimited } from '../lib/odooFiles';
 
 type Call = { model: string; method: string; args: unknown[] };
 function fake(rows: Record<string, unknown>[], extra: Record<string, unknown[]> = {}) {
@@ -69,5 +69,75 @@ describe('Odoo files on a job', () => {
     await render(<OdooFiles targets={[{ model: 'fsm.order', id: 5 }]} mine={[3]} />);
     expect(await screen.findByTestId('odoo-doc-2')).toBeTruthy();
     expect(screen.queryByTestId('odoo-photo-3')).toBeNull();
+  });
+});
+
+describe('loading many photos', () => {
+  it('runs downloads at most three at a time and stops when told', async () => {
+    let now = 0;
+    let peak = 0;
+    const done: number[] = [];
+    await runLimited([1, 2, 3, 4, 5, 6, 7, 8], 3, async (n) => {
+      now++;
+      peak = Math.max(peak, now);
+      await new Promise((r) => setTimeout(r, 5));
+      now--;
+      done.push(n);
+    });
+    expect(peak).toBe(3);
+    expect(done).toHaveLength(8);
+    const some: number[] = [];
+    await runLimited([1, 2, 3, 4], 1, async (n) => void some.push(n), () => some.length < 2);
+    expect(some).toEqual([1, 2]);
+  });
+
+  it('saves to a file on the phone, and uses a data address on the web', async () => {
+    const { client } = fake([]);
+    expect(await photoUri(client, { id: 1, name: 'a.PNG' })).toBe('file:///mock/cache/odoo-photos/1.png');
+    const web = jest.requireActual('react-native').Platform;
+    const was = web.OS;
+    web.OS = 'web';
+    try {
+      expect(await photoUri(client, { id: 1, name: 'a.PNG' })).toBe('data:image/png;base64,QUJD');
+    } finally {
+      web.OS = was;
+    }
+  });
+
+  it('shows 12 photos first, never more than 3 downloads at once, and the rest on "Show more"', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: 100 + i, name: `p${i}.jpg`, mimetype: 'image/jpeg', create_date: '2026-11-17 20:40:00', file_size: 1000, type: 'binary' }));
+    let now = 0;
+    let peak = 0;
+    let reads = 0;
+    const client = {
+      call: async (model: string, method: string) => {
+        if (method === 'search_read') return many;
+        reads++;
+        now++;
+        peak = Math.max(peak, now);
+        await new Promise((r) => setTimeout(r, 2));
+        now--;
+        return [{ datas: 'QUJD' }];
+      },
+    };
+    Object.assign(globalThis, { __c: client, __open: jest.fn() });
+    await render(<OdooFiles targets={[{ model: 'fsm.order', id: 5 }]} mine={[]} />);
+    expect(await screen.findByTestId('odoo-photo-100')).toBeTruthy();
+    expect(screen.queryByTestId('odoo-photo-112')).toBeNull();
+    expect(screen.getByText('Show 12 more photos (18 left)')).toBeTruthy();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    expect(reads).toBe(12);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('odoo-photos-more'));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    expect(screen.getByTestId('odoo-photo-112')).toBeTruthy();
+    expect(screen.queryByTestId('odoo-photo-124')).toBeNull();
+    expect(reads).toBe(24);
+    expect(peak).toBeLessThanOrEqual(3);
   });
 });
