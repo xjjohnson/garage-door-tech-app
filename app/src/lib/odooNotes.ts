@@ -138,16 +138,17 @@ export function parseOutbox(raw: string | null): PendingNote[] {
     const d = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(d)) return [];
     return d.flatMap((x): PendingNote[] => {
-      const n = (x ?? {}) as Record<string, any>;
+      const n = (x ?? {}) as { id?: unknown; target?: { model?: unknown; id?: unknown } | null; body?: unknown; photos?: unknown; voice?: unknown; at?: unknown };
       const models: NoteModel[] = ['fsm.order', 'project.task', 'res.partner', 'fsm.location'];
-      if (typeof n.id !== 'string' || !n.target || !models.includes(n.target.model) || typeof n.target.id !== 'number') return [];
+      const model = models.find((m) => m === n.target?.model);
+      if (typeof n.id !== 'string' || !n.target || !model || typeof n.target.id !== 'number') return [];
       return [
         {
           id: n.id,
-          target: { model: n.target.model, id: n.target.id },
+          target: { model, id: n.target.id },
           body: typeof n.body === 'string' ? n.body : '',
           photos: Array.isArray(n.photos) ? n.photos.filter((p: unknown): p is string => typeof p === 'string') : [],
-          voice: Array.isArray(n.voice) ? n.voice.flatMap((v: any) => (v && typeof v.uri === 'string' ? [{ uri: v.uri, seconds: Number(v.seconds) || 0, at: Number(v.at) || 0 }] : [])) : [],
+          voice: Array.isArray(n.voice) ? n.voice.flatMap((v: { uri?: unknown; seconds?: unknown; at?: unknown } | null) => (v && typeof v.uri === 'string' ? [{ uri: v.uri, seconds: Number(v.seconds) || 0, at: Number(v.at) || 0 }] : [])) : [],
           at: Number(n.at) || 0,
         },
       ];
