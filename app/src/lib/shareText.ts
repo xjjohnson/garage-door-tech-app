@@ -19,7 +19,7 @@ export async function shareTextFile(name: string, text: string): Promise<boolean
   const file = new fs.File(fs.Paths.cache, name);
   if (file.exists) file.delete();
   file.create();
-  file.write(text);
+  await file.write(text);
   await sharing.shareAsync(file.uri, { mimeType: 'text/plain', dialogTitle: name });
   return true;
 }

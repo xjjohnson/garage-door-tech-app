@@ -97,14 +97,14 @@ export function deviceMedia(): DeviceMedia | null {
       const f = new fs.File(fs.Paths.cache, name);
       if (f.exists) f.delete();
       f.create();
-      f.write(base64, { encoding: 'base64' });
+      await f.write(base64, { encoding: 'base64' });
       await sharing.shareAsync(f.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: name });
     },
     async openPdf(base64, name) {
       const f = new fs.File(fs.Paths.cache, name);
       if (f.exists) f.delete();
       f.create();
-      f.write(base64, { encoding: 'base64' });
+      await f.write(base64, { encoding: 'base64' });
       await f.preview({ mimeType: 'application/pdf', title: name });
     },
     async savePdf(base64, name) {
@@ -115,7 +115,7 @@ export function deviceMedia(): DeviceMedia | null {
         return false;
       }
       const f = dir.createFile(name.replace(/\.pdf$/i, ''), 'application/pdf');
-      f.write(base64, { encoding: 'base64' });
+      await f.write(base64, { encoding: 'base64' });
       return true;
     },
     async sharePhoto(uri) {

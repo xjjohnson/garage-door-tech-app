@@ -1,9 +1,13 @@
 /**
  * The price book: every product Odoo can sell, kept on the phone so it opens
- * with no signal, grouped by Odoo's product categories. Favorites are each
+ * with no signal, grouped by the online store's categories (Odoo's product
+ * categories for anything not in one). Favorites are each
  * tech's own (kept per Odoo login), and "Frequently used" is what was sold
  * most on recent Odoo orders. Kept free of React so it can be tested directly.
  */
+
+import { plainText } from './odooRows';
+import type { PhotoRef } from './productPhotos';
 
 export const PRICE_BOOK_STORAGE_KEY = 'price-book/v1';
 export const PRICE_BOOK_FAVORITES_KEY = 'price-book-favorites/v1';
@@ -20,8 +24,14 @@ export interface PriceBookItem {
   /** Sales price in cents. */
   cents: number;
   kind: ItemKind;
-  /** Odoo's category path without the root, e.g. ["Openers", "Genie Operators"]. Empty when uncategorised. */
+  /** Its eCommerce category in Odoo when it has one, else its product category without the root, e.g. ["Openers", "Genie Operators"]. Empty when uncategorised. */
   category: string[];
+  /** The other eCommerce categories it is also in. */
+  also?: string[][];
+  /** The longer text from the online store, as plain words. */
+  details?: string;
+  /** Its last change in Odoo, as digits, so a changed photo is read again. */
+  stamp?: string;
   /** The sales description, if any. */
   description: string;
   /** The product's own name without its variant, set only when it has one (e.g. "Roller Long Stem"). */
@@ -30,8 +40,19 @@ export interface PriceBookItem {
   variant?: string;
 }
 
+/** An eCommerce category in Odoo, for its picture and its place in the list. */
+export interface Shelf {
+  id: number;
+  path: string[];
+  stamp: string;
+}
+
 export interface PriceBook {
   items: PriceBookItem[];
+  /** The eCommerce categories, in the online store's order. */
+  shelves?: Shelf[];
+  /** The Odoo database it came from ("url|db"), so its photos are never mixed with another's. */
+  source?: string;
   /** Product ids sold most on recent Odoo orders, most first. */
   frequent: number[];
   /** When it was last fetched from Odoo, ms. 0 = never. */
@@ -82,24 +103,45 @@ export function searchItems(items: PriceBookItem[], query: string): PriceBookIte
   const ws = words(query);
   if (ws.length === 0) return [];
   return items.filter((i) => {
-    const hay = `${i.name} ${i.variant ?? ''} ${i.code} ${i.category.join(' ')} ${i.description}`.toLowerCase();
+    const hay = `${i.name} ${i.variant ?? ''} ${i.code} ${[i.category, ...(i.also ?? [])].flat().join(' ')} ${i.description}`.toLowerCase();
     return ws.every((w) => hay.includes(w));
   });
 }
 
 /** What sits at one level of the category tree: the sub-categories, then the items right in it. */
-export function categoryLevel(items: PriceBookItem[], path: string[]): { folders: { name: string; count: number }[]; items: PriceBookItem[] } {
-  const inside = items.filter((i) => path.every((p, n) => i.category[n] === p));
+export function categoryLevel(items: PriceBookItem[], path: string[], shelves: Shelf[] = []): { folders: { name: string; count: number }[]; items: PriceBookItem[] } {
   const counts = new Map<string, number>();
   const here: PriceBookItem[] = [];
-  for (const i of inside) {
-    const next = i.category[path.length];
-    if (next === undefined) here.push(i);
-    else counts.set(next, (counts.get(next) ?? 0) + 1);
+  for (const i of items) {
+    // Where it goes from here, once each, for a product in several categories.
+    const next = new Set([i.category, ...(i.also ?? [])].filter((c) => path.every((p, n) => c[n] === p)).map((c) => c[path.length]));
+    for (const n of next) {
+      if (n === undefined) here.push(i);
+      else counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
   }
-  const folders = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+  // The online store's order first, then the rest by name.
+  const place = new Map(shelves.filter((s) => s.path.length === path.length + 1 && path.every((p, n) => s.path[n] === p)).map((s, n) => [s.path[path.length]!, n]));
+  const at = (name: string) => place.get(name) ?? place.size;
+  const folders = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => at(a.name) - at(b.name) || a.name.localeCompare(b.name));
   return { folders, items: sortByName(here) };
 }
+
+/**
+ * The pictures to try for a category's tile: its own eCommerce picture, then
+ * the photos of the first few products in it.
+ */
+export function tilePhotos(book: Pick<PriceBook, 'items' | 'shelves'>, path: string[]): PhotoRef[] {
+  const shelf = book.shelves?.find((s) => s.path.length === path.length && s.path.every((p, n) => p === path[n]));
+  const inside = book.items.filter((i) => [i.category, ...(i.also ?? [])].some((c) => path.every((p, n) => c[n] === p)));
+  return [...(shelf ? [{ of: 'category' as const, id: shelf.id, stamp: shelf.stamp, size: 512 as const }] : []), ...sortByName(inside).slice(0, 4).map((i) => itemPhoto(i))];
+}
+
+/** A product's own photo. */
+export const itemPhoto = (i: Pick<PriceBookItem, 'id' | 'stamp'>, size: PhotoRef['size'] = 128): PhotoRef => ({ of: 'product', id: i.id, stamp: i.stamp ?? '', size });
+
+/** Every small photo the price book shows, to keep on the phone for when there is no signal. */
+export const bookPhotos = (book: PriceBook): PhotoRef[] => [...(book.shelves ?? []).map((s): PhotoRef => ({ of: 'category', id: s.id, stamp: s.stamp, size: 512 })), ...book.items.map((i) => itemPhoto(i))];
 
 export function sortByName(items: PriceBookItem[]): PriceBookItem[] {
   return [...items].sort((a, b) => a.name.localeCompare(b.name));
@@ -133,6 +175,8 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c): c is string => typeof c === 'string') : []);
+
 function parseItem(v: unknown): PriceBookItem[] {
   if (!v || typeof v !== 'object') return [];
   const x = v as Record<string, unknown>;
@@ -144,8 +188,11 @@ function parseItem(v: unknown): PriceBookItem[] {
       code: str(x.code),
       cents: typeof x.cents === 'number' && x.cents > 0 ? Math.round(x.cents) : 0,
       kind: x.kind === 'service' ? 'service' : 'material',
-      category: Array.isArray(x.category) ? x.category.filter((c): c is string => typeof c === 'string') : [],
+      category: strings(x.category),
+      ...(Array.isArray(x.also) && x.also.length ? { also: x.also.map(strings) } : {}),
       description: str(x.description),
+      ...(str(x.details) ? { details: str(x.details) } : {}),
+      ...(str(x.stamp) ? { stamp: str(x.stamp) } : {}),
       ...(str(x.variant) && str(x.baseName) ? { baseName: str(x.baseName), variant: str(x.variant) } : {}),
     },
   ];
@@ -157,6 +204,8 @@ export function parsePriceBook(raw: string | null): PriceBook {
     if (!d || typeof d !== 'object' || Array.isArray(d)) return EMPTY_PRICE_BOOK;
     return {
       items: Array.isArray(d.items) ? d.items.flatMap(parseItem) : [],
+      ...(Array.isArray(d.shelves) ? { shelves: d.shelves.flatMap((s): Shelf[] => (typeof s?.id === 'number' ? [{ id: s.id, path: strings(s.path), stamp: str(s.stamp) }] : [])) } : {}),
+      ...(str(d.source) ? { source: str(d.source) } : {}),
       frequent: Array.isArray(d.frequent) ? d.frequent.filter((n): n is number => typeof n === 'number') : [],
       fetchedAt: typeof d.fetchedAt === 'number' ? d.fetchedAt : 0,
     };
@@ -217,8 +266,30 @@ export function groupVariants(items: PriceBookItem[]): ({ heading: string } | { 
   return out;
 }
 
+/** "2026-12-06 04:29:00" as "20261206042900". */
+const digits = (v: unknown) => str(v).replace(/\D/g, '');
+
+/** The eCommerce categories with their full paths, in the online store's order. None when Odoo has no online store, or won't show them. */
+async function fetchShelves(client: PriceBookSource): Promise<Shelf[]> {
+  try {
+    const rows = (await client.call('product.public.category', 'search_read', [[]], { fields: ['name', 'parent_id', 'write_date'], limit: 1000, order: 'sequence, name, id' })) as Record<string, unknown>[];
+    const byId = new Map(rows.map((r) => [r.id as number, r]));
+    return rows.map((r) => {
+      const path: string[] = [];
+      const seen = new Set<number>();
+      for (let c: Record<string, unknown> | undefined = r; c && !seen.has(c.id as number); c = Array.isArray(c.parent_id) ? byId.get(c.parent_id[0] as number) : undefined) {
+        seen.add(c.id as number);
+        path.unshift(str(c.name));
+      }
+      return { id: r.id as number, path, stamp: digits(r.write_date) };
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** The fields we read about a product, in the shape Odoo returns them. */
-export function toItem(r: Record<string, unknown>, category: string[]): PriceBookItem {
+export function toItem(r: Record<string, unknown>, category: string[], store: string[][] = []): PriceBookItem {
   const price = typeof r.lst_price === 'number' ? r.lst_price : 0;
   const base = str(r.name);
   const variant = variantOf(base, str(r.display_name));
@@ -229,14 +300,17 @@ export function toItem(r: Record<string, unknown>, category: string[]): PriceBoo
     code: str(r.default_code),
     cents: Math.max(0, Math.round(price * 100)),
     kind: r.type === 'service' ? 'service' : 'material',
-    category,
+    category: store[0] ?? category,
+    ...(store.length > 1 ? { also: store.slice(1) } : {}),
     description: str(r.description_sale).trim(),
+    ...(plainText(str(r.description_ecommerce)) ? { details: plainText(str(r.description_ecommerce)).slice(0, 3000) } : {}),
+    ...(digits(r.write_date) ? { stamp: digits(r.write_date) } : {}),
   };
 }
 
 /** Just what fetchPriceBook needs from the Odoo client, so tests can fake it. */
 export interface PriceBookSource {
-  session: { productFields: string[]; apps: { products: boolean; sales: boolean } };
+  session: { url?: string; db?: string; productFields: string[]; apps: { products: boolean; sales: boolean } };
   call: (model: string, method: string, args: unknown[], kwargs?: Record<string, unknown>) => Promise<unknown>;
 }
 
@@ -244,12 +318,16 @@ export interface PriceBookSource {
 export async function fetchPriceBook(client: PriceBookSource, now: number): Promise<PriceBook> {
   if (!client.session.apps.products) return { ...EMPTY_PRICE_BOOK, fetchedAt: now };
   const pf = client.session.productFields;
-  const optional = ['default_code', 'categ_id', 'type', 'description_sale', 'display_name'].filter((f) => pf.includes(f));
+  const optional = ['default_code', 'categ_id', 'type', 'description_sale', 'display_name', 'write_date', 'public_categ_ids', 'description_ecommerce'].filter((f) => pf.includes(f));
   const domain = pf.includes('sale_ok') ? [['sale_ok', '=', true]] : [];
   const rows = (await client.call('product.product', 'search_read', [domain], { fields: ['name', 'lst_price', ...optional], limit: 2000, order: 'name asc' })) as Record<string, unknown>[];
   const names = rows.map((r) => (Array.isArray(r.categ_id) && typeof r.categ_id[1] === 'string' ? r.categ_id[1] : ''));
   const paths = categoryPaths(names);
-  const items = rows.map((r, n) => toItem(r, paths[n]!));
+  const shelves = pf.includes('public_categ_ids') ? await fetchShelves(client) : [];
+  const items = rows.map((r, n) => {
+    const mine = Array.isArray(r.public_categ_ids) ? r.public_categ_ids : [];
+    return toItem(r, paths[n]!, shelves.filter((s) => mine.includes(s.id)).map((s) => s.path));
+  });
   let frequent: number[] = [];
   if (client.session.apps.sales) {
     try {
@@ -261,7 +339,8 @@ export async function fetchPriceBook(client: PriceBookSource, now: number): Prom
       // Frequently used is a nice-to-have; the book still loads without it.
     }
   }
-  return { items, frequent, fetchedAt: now };
+  const { url, db } = client.session;
+  return { items, ...(shelves.length ? { shelves } : {}), ...(url && db ? { source: `${url}|${db}` } : {}), frequent, fetchedAt: now };
 }
 
 /**
