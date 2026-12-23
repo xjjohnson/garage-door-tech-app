@@ -9,7 +9,7 @@
 import type { OdooClient } from './odoo';
 import { addressVals } from './odoo';
 import { likeExact } from './odooStock';
-import { fillRegion, regionVals } from './odooRegion';
+import { fillRegion, regionVals, STATES } from './odooRegion';
 
 type Client = Pick<OdooClient, 'call'>;
 
@@ -72,13 +72,20 @@ function vals(f: AddressFields): Record<string, unknown> {
   return { type: f.type, name: f.name.trim() || false, phone: f.phone.trim() || false, email: f.email.trim() || false, ...addressVals(f.address) };
 }
 
+/** An address with no name, street, phone or email would be an empty contact row in Odoo. */
+function needSomething(f: AddressFields) {
+  if (![f.name, f.address, f.phone, f.email].some((t) => t.trim())) throw new Error('Fill in a name or an address first. To remove this address, delete it instead.');
+}
+
 /** Adds an address under the customer's contact. Returns its id. */
 export async function addAddress(c: Client, partnerId: number, f: AddressFields): Promise<number> {
+  needSomething(f);
   const v = Object.fromEntries(Object.entries(vals(f)).filter(([, x]) => x !== false));
   return (await c.call('res.partner', 'create', [{ parent_id: partnerId, ...v, ...(await regionVals(c, f.address)) }])) as number;
 }
 
 export async function saveAddress(c: Client, id: number, f: AddressFields): Promise<void> {
+  needSomething(f);
   await c.call('res.partner', 'write', [[id], vals(f)]);
   await fillRegion(c, 'res.partner', [id], f.address);
 }
@@ -223,7 +230,8 @@ export interface CrampedAddress {
 export function splitStreet(line: string, zipAlready = ''): CrampedAddress['vals'] | null {
   const m = /^(.+?)[\s,]+(\d{5})(?:-\d{4})?\s*$/.exec(line.trim());
   const zip = m ? m[2] : zipAlready;
-  const rest = (m ? m[1] : line).replace(/[\s,]+(?:TX|Texas)\.?$/i, '');
+  // The state at the end (TX, Texas, or any other US state's two letters) is not part of the city.
+  const rest = (m ? m[1] : line).replace(/[\s,]+(?:Texas|([A-Za-z]{2}))\.?$/i, (all, abbr?: string) => (abbr === undefined || STATES.has(abbr.toUpperCase()) ? '' : all));
   const parts = rest.split(',').map((t) => t.trim()).filter(Boolean);
   if (!zip || parts.length < 2) return null;
   if (!m && parts.length !== 2) return null;
