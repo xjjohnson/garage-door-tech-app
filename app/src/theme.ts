@@ -49,6 +49,10 @@ const light = {
   /** Warning chips: text and fill. */
   warn: '#9A5B00',
   warnBg: '#FBEBCB',
+  /** Text on a solid warning fill. */
+  onWarn: '#FFFFFF',
+  /** Soft red chip fill (urgent counts), with `stop` as its text. */
+  stopBg: '#FDE4E4',
   backdrop: 'rgba(0,0,0,0.55)',
   shadow: '#10241A',
 };
@@ -75,9 +79,14 @@ const dark: typeof light = {
   onHead: '#FFFFFF',
   warn: '#F2B33D',
   warnBg: '#3A2C10',
+  onWarn: '#2A1D00',
+  stopBg: '#3A1319',
   backdrop: 'rgba(0,0,0,0.7)',
   shadow: '#000000',
 };
+
+/** Both base palettes, for tests of readability. */
+export const baseColors = { light, dark };
 
 function startScheme(): 'light' | 'dark' {
   try {

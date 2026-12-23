@@ -81,7 +81,7 @@ const useStyles = makeStyles(() => ({
   label: { fontSize: fs(18), fontWeight: '800', color: colors.text },
   detail: { fontSize: fs(15), fontWeight: '600', color: colors.muted },
   chevron: { fontSize: fs(26), color: colors.muted },
-  badge: { minWidth: 24, height: 24, borderRadius: rad(12), paddingHorizontal: sp(7), backgroundColor: '#C62828', alignItems: 'center', justifyContent: 'center' },
-  badgeText: { fontSize: fs(13), fontWeight: '800', color: '#FFFFFF' },
+  badge: { minWidth: 24, height: 24, borderRadius: rad(12), paddingHorizontal: sp(7), backgroundColor: colors.stop, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { fontSize: fs(13), fontWeight: '800', color: colors.onStop },
   pageTitle: { fontSize: fs(22), fontWeight: '800', color: colors.text, paddingHorizontal: sp(4) },
 }));

@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { Text } from './AppText';
 import { useBadges } from '../lib/useBadges';
-import { fs, sp } from '../theme';
+import { colors, fs, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
 /** Four counts across the top of the dispatcher's Today: red for not assigned and late, amber for no time and double booked. Tap one to open Needs you. */
@@ -33,10 +33,10 @@ export function DispatchChips() {
 const useStyles = makeStyles(() => ({
   row: { flexDirection: 'row', gap: sp(6), paddingHorizontal: sp(12), paddingTop: sp(6) },
   chip: { flex: 1, borderRadius: 10, paddingVertical: sp(6), alignItems: 'center', backgroundColor: 'rgba(128,128,128,0.12)' },
-  red: { backgroundColor: '#FDE4E4' },
-  amber: { backgroundColor: '#FDF0D6' },
-  n: { fontSize: fs(22), fontWeight: '800', color: '#667' },
-  label: { fontSize: fs(11), fontWeight: '700', color: '#667' },
-  redText: { color: '#B3202A' },
-  amberText: { color: '#8A5A00' },
+  red: { backgroundColor: colors.stopBg },
+  amber: { backgroundColor: colors.warnBg },
+  n: { fontSize: fs(22), fontWeight: '800', color: colors.muted },
+  label: { fontSize: fs(11), fontWeight: '700', color: colors.muted },
+  redText: { color: colors.stop },
+  amberText: { color: colors.warn },
 }));

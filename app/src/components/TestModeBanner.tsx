@@ -37,5 +37,5 @@ export function TestModeBanner() {
 
 const useStyles = makeStyles(() => ({
   wrap: { position: 'absolute', left: 8, bottom: 96, backgroundColor: colors.stop, borderRadius: 999, paddingHorizontal: sp(12), paddingVertical: sp(6) },
-  text: { color: '#FFFFFF', fontSize: fs(13), fontWeight: '800' },
+  text: { color: colors.onStop, fontSize: fs(13), fontWeight: '800' },
 }));
