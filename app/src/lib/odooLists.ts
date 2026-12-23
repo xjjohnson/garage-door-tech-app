@@ -60,6 +60,8 @@ export interface OdooListRow {
 }
 
 export interface OdooLine {
+  /** The Odoo line id. */
+  id?: number;
   label: string;
   qty: number;
   unit: number;
@@ -212,7 +214,7 @@ export async function fetchRecord(c: Client, model: RecordModel, id: number, now
     .map((l): OdooLine => {
       const heading = l.display_type === 'line_section' || l.display_type === 'line_note';
       const label = str(l.name).split('\n')[0];
-      return heading ? { label, qty: 0, unit: 0, subtotal: 0, heading: true } : { label, qty: typeof l[qty] === 'number' ? (l[qty] as number) : 0, unit: cents(l.price_unit), subtotal: cents(l.price_subtotal) };
+      return heading ? { id: l.id as number, label, qty: 0, unit: 0, subtotal: 0, heading: true } : { id: l.id as number, label, qty: typeof l[qty] === 'number' ? (l[qty] as number) : 0, unit: cents(l.price_unit), subtotal: cents(l.price_subtotal) };
     });
   const row = quote ? quoteRow(r) : invoiceRow(r, now);
   return { ...row, untaxed: cents(r.amount_untaxed), tax: cents(r.amount_tax), lines };

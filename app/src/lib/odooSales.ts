@@ -611,3 +611,25 @@ export async function sendSignature(client: Pick<OdooClient, 'call'>, moveId: nu
   const id = (await client.call('ir.attachment', 'create', [{ name: fileName, type: 'binary', datas: pdfBase64, res_model: 'account.move', res_id: moveId, mimetype: 'application/pdf' }])) as number;
   await client.call('account.move', 'message_post', [[moveId]], { body: note, attachment_ids: [id], message_type: 'comment', subtype_xmlid: 'mail.mt_note' });
 }
+
+/**
+ * Records one payment on an invoice that is already in Odoo, the way Odoo's
+ * Register Payment button does, in the journal the person picked (the ones
+ * Odoo has: cash, bank, or one named for Venmo, a card reader...). The tag in
+ * the memo finds it again, so a retry after a lost reply never pays twice.
+ * Nothing goes for $0 or for more than the invoice still owes.
+ */
+export async function registerOdooPayment(client: OdooClient, invoiceId: number, journalId: number, cents: number, memo: string, tag: string, at: number = Date.now()): Promise<void> {
+  if (await paymentThere(client, tag)) return;
+  if (await invoiceSettled(client, invoiceId)) throw new Error('Odoo already shows this invoice as paid.');
+  if (!(cents > 0)) throw new Error('Enter the amount first.');
+  const owed = await invoiceOwed(client, invoiceId);
+  if (owed !== undefined && cents > owed) throw new Error(`That is more than the ${formatMoney(owed)} the invoice still owes.`);
+  const context = { active_model: 'account.move', active_ids: [invoiceId] };
+  const wizard = (await client.call('account.payment.register', 'create', [{ amount: cents / 100, payment_date: localDay(at), journal_id: journalId, communication: [memo, tag].filter(Boolean).join(' ') }], { context })) as number;
+  try {
+    await client.call('account.payment.register', 'action_create_payments', [[wizard]], { context });
+  } catch (e) {
+    if (!/nothing left to pay|no payment registration is necessary/i.test(e instanceof Error ? e.message : String(e))) throw e;
+  }
+}

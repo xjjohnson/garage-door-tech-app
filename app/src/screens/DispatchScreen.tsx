@@ -1,6 +1,7 @@
 import { requestSyncNow } from '../lib/syncNow';
 import { useTech } from '../lib/useDepartments';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action } from '../components/Buttons';
@@ -79,6 +80,7 @@ const endOf = jobEnd;
  */
 export function DispatchScreen({ now = Date.now, part = 'all' }: { now?: () => number; /** Which part to draw: the whole board (Jobs > Team), or one page of the Dispatch area. */ part?: Part }) {
   const styles = useStyles();
+  const router = useRouter();
   const { client } = useOdoo();
   const { business } = useInvoices();
   const [day, setDay] = useState(() => startOfDay(now()));
@@ -225,7 +227,13 @@ export function DispatchScreen({ now = Date.now, part = 'all' }: { now?: () => n
         <View style={styles.unassigned} testID={`dispatch-alerts-${part}`}>
           {(() => {
             const list = part === 'late' ? lateJobs(dayJobs, t) : part === 'double' ? doubleBooked(dayJobs) : fetched;
-            if (list.length === 0) return <Text style={styles.cardSub}>{EMPTY[part]}</Text>;
+            if (list.length === 0)
+              return (
+                <View style={styles.grow}>
+                  <Text style={styles.cardSub}>{EMPTY[part]}</Text>
+                  {part === 'week' || part === 'upcoming' ? <Action label="Book a visit" onPress={() => router.push('/schedule')} testID={`dispatch-empty-book-${part}`} /> : null}
+                </View>
+              );
             return list.map((task) => (
               <View key={task.id} style={styles.card} testID={`dispatch-alert-${task.id}`}>
                 <View style={styles.grow}>

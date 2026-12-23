@@ -172,8 +172,7 @@ export function SettingsScreen({ api = Updates, restart = () => Updates.reloadAs
         onChange={chooseTheme}
       />
 
-      <Text style={styles.shareNote}>The look of every screen is set by your role. People with more than one role switch with the role button at the top left of Home.</Text>
-      <Text style={styles.shareNote}>The app color is set by the owner under Management, then Colors.</Text>
+      <Text style={styles.shareNote}>Your role sets the look. Switch roles with the button at the top left of Home. The owner picks the app color under Management, then Colors.</Text>
 
       <Caption>This phone</Caption>
       <AppLockRow />

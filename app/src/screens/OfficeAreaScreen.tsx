@@ -201,7 +201,7 @@ function Tile({ big, small, red, testID }: { big: string; small: string; red?: b
   const styles = useStyles();
   return (
     <View style={styles.tile} testID={testID}>
-      <Text style={[styles.big, red && { color: colors.stop }]}>{big}</Text>
+      <Text style={[styles.big, red && { color: colors.stop }]} adjustsFontSizeToFit numberOfLines={1}>{big}</Text>
       <Text style={styles.small}>{small}</Text>
     </View>
   );

@@ -26,6 +26,7 @@ import { useInvoices } from '../lib/useInvoices';
 import { houseOf, NoteTarget } from '../lib/odooNotes';
 import { useJobs } from '../lib/useJobs';
 import { useOdoo } from '../lib/useOdoo';
+import { JobBilling } from '../components/JobBilling';
 import { useAttachments } from '../lib/useAttachments';
 import { SignatureSheet } from '../components/SignaturePad';
 import { signatureFor } from '../lib/attachments';
@@ -256,6 +257,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
           testID="job-open-invoice"
         />
       ) : null}
+      {job.odooJob?.model === 'fsm.order' ? <JobBilling fsmOrderId={job.odooJob.id} skipInvoiceId={inv?.odoo?.id} /> : null}
       <CloseNeeds job={job} />
       <View style={styles.row}>
         {job.steps?.workDoneAt ? <Action label="Undo work done" grow onPress={() => {
