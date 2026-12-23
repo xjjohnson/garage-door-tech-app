@@ -54,9 +54,8 @@ const STATUS_BUTTONS: [StepId, string][] = [
 const open = (url: string | undefined) => url && Linking.openURL(url).catch(() => undefined);
 
 /**
- * One job, start to finish. The steps across the top show where it is:
- * On my way, Arrived, Inspect, Ticket, Work, Paid. The big button at the
- * bottom does the next one. Everything else about the job is one tap away.
+ * One job, start to finish. The bar at the bottom shows where it is
+ * and moves it along: On my way, Arrived, Work done, Paid. Everything else about the job is one tap away.
  */
 export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => number }) {
   const styles = useStyles();
@@ -136,6 +135,16 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
         testID="job-visit"
       />
   );
+  const etaPicker = (
+    <EtaPicker
+      testID={etaPick === 'omw' ? 'job-omw' : 'job-eta-pick'}
+      onPick={(m) => {
+        if (etaPick === 'omw') setStep(job.id, 'onMyWayAt', now());
+        setEtaPick(false);
+        open(smsLink(job.phone, onMyWayText({ name: job.customer }, business, m, etaPick === 'eta' ? 'eta' : undefined)));
+      }}
+    />
+  );
   const quoted = job.ticket ? currentTotals(job.ticket)?.total ?? subtotal(job.ticket) : 0;
   const owed = inv ? balance(inv) : quoted;
 
@@ -150,8 +159,8 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
         </View>
         <Text style={styles.title} accessibilityRole="header" testID="job-hub-title">
           {jobName(job)}
-          {job.what ? ` · ${job.what}` : ''}
         </Text>
+        {job.what ? <Text style={styles.what} testID="job-hub-what">{job.what}</Text> : null}
         {jobAddress(job, customer) ? <Text style={styles.sub}>{jobAddress(job, customer)}</Text> : null}
         {job.odooJob?.model === 'fsm.order' ? <EquipmentChips orderId={job.odooJob.id} partnerId={customer?.odooId} address={jobAddress(job, customer)} now={now} onDark /> : null}
       </View>
@@ -162,16 +171,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
         {smsLink(job.phone, '') ? <QuickAction icon="clock" label="ETA" onPress={() => setEtaPick((v) => (v === 'eta' ? false : 'eta'))} testID="job-eta" /> : null}
         {maps ? <QuickAction icon="pin" label="Directions" onPress={() => open(maps)} testID="job-directions" /> : null}
       </View>
-      {etaPick ? (
-        <EtaPicker
-          testID={etaPick === 'omw' ? 'job-omw' : 'job-eta-pick'}
-          onPick={(m) => {
-            if (etaPick === 'omw') setStep(job.id, 'onMyWayAt', now());
-            setEtaPick(false);
-            open(smsLink(job.phone, onMyWayText({ name: job.customer }, business, m, etaPick === 'eta' ? 'eta' : undefined)));
-          }}
-        />
-      ) : null}
+      {etaPick === 'eta' ? etaPicker : null}
 
       {layouts.jobDetail === 'assign' ? (
         <>
@@ -191,30 +191,6 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
           <Action label={inv ? 'Open invoice' : 'Open ticket'} grow onPress={() => (inv ? router.push({ pathname: '/invoice/[id]', params: { id: inv.id } }) : router.push({ pathname: '/ticket/[id]', params: { id: job.id } }))} testID="job-billing-open" />
         </View>
       ) : null}
-
-      <View style={styles.statusRow} accessibilityRole="list" testID="job-steps">
-        {STATUS_BUTTONS.map(([id, label]) => {
-          const st = steps.find((x) => x.id === id)!;
-          const isNext = !st.done && (next?.id === id || (id === 'work' && (next?.id === 'inspect' || next?.id === 'quote')));
-          const at = id === 'onMyWay' ? job.steps?.onMyWayAt : id === 'arrived' ? job.steps?.arrivedAt : id === 'work' ? job.steps?.workDoneAt : undefined;
-          return (
-            <Pressable
-              key={id}
-              onPress={() => (id === 'work' ? askWorkDone() : go(id))}
-              accessibilityRole="button"
-              accessibilityLabel={`${label}, ${st.done ? 'done' : isNext ? 'next' : 'not yet'}`}
-              testID={`job-step-${id}`}
-              style={({ pressed }) => [styles.statusBtn, st.done && styles.statusDone, isNext && styles.statusNext, pressed && styles.statusPressed]}
-            >
-              <Text style={[styles.statusText, isNext && styles.statusTextNext, st.done && styles.statusTextDone]} numberOfLines={1} adjustsFontSizeToFit>
-                {st.done ? '✓ ' : ''}
-                {label}
-              </Text>
-              {st.done && at ? <Text style={styles.statusTime}>{formatTime(at)}</Text> : null}
-            </Pressable>
-          );
-        })}
-      </View>
 
       <View style={styles.tabs} accessibilityRole="tablist" testID="job-tabs">
         {TABS.map((t) => (
@@ -286,20 +262,38 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
 
         </>
       ) : null}
-      {/* Inspection is only the Inspection row on the Work tab, never a bottom button. */}
-      {next?.id === 'inspect' ? null : (
+      {/* The four steps are the bottom bar, the one place to move the job along. Inspection and Ticket are rows on the Work tab. */}
       <Dock>
-      {next ? (
-        <Action label={nextLabel(next.id, job, !!inv)} primary onPress={() => go(next.id)} testID="job-next" />
-      ) : (
-        <Text style={styles.done} testID="job-finished">
-          Job finished and paid.
-        </Text>
-      )}
-      {next && next.id === 'onMyWay' ? <Action label="Skip, I'm already here" onPress={() => go('arrived')} testID="job-skip-arrived" /> : null}
-
+        {etaPick === 'omw' ? etaPicker : null}
+        {!next ? (
+          <Text style={styles.done} testID="job-finished">
+            Job finished and paid.
+          </Text>
+        ) : null}
+        <View style={styles.statusRow} accessibilityRole="list" testID="job-steps">
+          {STATUS_BUTTONS.map(([id, label]) => {
+            const st = steps.find((x) => x.id === id)!;
+            const isNext = !st.done && (next?.id === id || (id === 'work' && (next?.id === 'inspect' || next?.id === 'quote')));
+            const at = id === 'onMyWay' ? job.steps?.onMyWayAt : id === 'arrived' ? job.steps?.arrivedAt : id === 'work' ? job.steps?.workDoneAt : undefined;
+            return (
+              <Pressable
+                key={id}
+                onPress={() => (id === 'work' ? askWorkDone() : go(id))}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}, ${st.done ? 'done' : isNext ? 'next' : 'not yet'}`}
+                testID={`job-step-${id}`}
+                style={({ pressed }) => [styles.statusBtn, st.done && styles.statusDone, isNext && styles.statusNext, pressed && styles.statusPressed]}
+              >
+                <Text style={[styles.statusText, isNext && styles.statusTextNext, st.done && styles.statusTextDone]} numberOfLines={1} adjustsFontSizeToFit>
+                  {st.done ? '✓ ' : ''}
+                  {label}
+                </Text>
+                {st.done && at ? <Text style={styles.statusTime}>{formatTime(at)}</Text> : null}
+              </Pressable>
+            );
+          })}
+        </View>
       </Dock>
-      )}
       <SignatureSheet
         visible={signing}
         title="Work done"
@@ -372,23 +366,6 @@ function ticketDetail(job: Job): string {
   return `${est}${sg}${t.lines.length === 1 ? '1 item' : `${t.lines.length} items`} · ${formatMoney(shown)}${currentTotals(t) ? '' : ' before tax'}`;
 }
 
-function nextLabel(step: StepId, job: Job, hasInvoice: boolean): string {
-  switch (step) {
-    case 'onMyWay':
-      return job.phone ? 'On my way (text them)' : 'On my way';
-    case 'arrived':
-      return "I'm here";
-    case 'inspect':
-      return 'Next: inspect';
-    case 'quote':
-      return 'Next: build the ticket';
-    case 'work':
-      return job.ticket?.lines.length && !hasInvoice ? 'Next: create invoice' : 'Work done';
-    case 'paid':
-      return hasInvoice ? 'Next: get paid' : 'Next: make the invoice';
-  }
-}
-
 const useStyles = makeStyles(() => ({
   moneyRow: { flexDirection: 'row', gap: sp(8) },
   money: { flex: 1, padding: sp(10), borderRadius: radius.card, borderWidth: bw(1), borderColor: colors.line, backgroundColor: colors.card },
@@ -406,6 +383,7 @@ const useStyles = makeStyles(() => ({
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: sp(8), flexWrap: 'wrap' },
   statusChip: { fontSize: fs(12), fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase', color: colors.onHead, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: sp(10), paddingVertical: sp(4), borderRadius: radius.pill, overflow: 'hidden' },
   title: { fontSize: fs(24), fontWeight: '800', color: colors.onHead },
+  what: { fontSize: fs(17), fontWeight: '700', color: colors.onHead },
   sub: { fontSize: fs(16), fontWeight: '600', color: colors.onHead, opacity: 0.85 },
   statusRow: { flexDirection: 'row', gap: sp(6) },
   statusBtn: { flex: 1, minHeight: touch.min, alignItems: 'center', justifyContent: 'center', paddingHorizontal: sp(4), borderRadius: radius.field, backgroundColor: colors.card, borderWidth: bw(1.5), borderColor: colors.line },

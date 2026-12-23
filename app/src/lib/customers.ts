@@ -13,6 +13,7 @@
  * one to one.
  */
 import { Job } from './jobs';
+import type { OdooTask } from './odoo';
 
 export const CUSTOMERS_STORAGE_KEY = 'customers/v1';
 
@@ -91,8 +92,18 @@ export function linkJobs(jobs: Job[], customers: Customer[], now: number, makeId
   // Oldest first, so a customer is created from their first job.
   for (const job of [...jobs].sort((a, b) => a.savedAt - b.savedAt)) {
     if (job.customerId && ids.has(job.customerId)) continue;
-    let c = findCustomer(out, job);
-    if (!c) {
+    // A job from Odoo says exactly whose it is: that contact's customer, or one waiting to be tied to it.
+    let c = job.partnerId ? out.find((x) => x.odooId === job.partnerId) : findCustomer(out, job);
+    if (!c && job.partnerId) {
+      const match = findCustomer(out.filter((x) => !x.odooId), job);
+      // Synced as of 0, so the next customer sync takes Odoo's details and sends nothing.
+      c = match
+        ? { ...match, odooId: job.partnerId, syncedAt: match.updatedAt }
+        : { id: `odoo-${job.partnerId}`, name: job.customer, phone: job.phone, email: '', address: job.address, notes: '', createdAt: job.savedAt, updatedAt: 0, syncedAt: 0, odooId: job.partnerId };
+      if (match) out[out.indexOf(match)] = c;
+      else out.push(c);
+      ids.add(c.id);
+    } else if (!c) {
       c = {
         id: makeId(),
         name: job.customer,
@@ -114,6 +125,14 @@ export function linkJobs(jobs: Job[], customers: Customer[], now: number, makeId
     links[job.id] = c.id;
   }
   return { customers: out, links };
+}
+
+/**
+ * Whether a job on the phone still carries the house's name (its street address) as its customer, which
+ * releases before 0.8.32 saved for jobs opened from Odoo. A name a person typed is never touched.
+ */
+export function namedAfterHouse(job: Pick<Job, 'customer' | 'partnerId'>, t: Pick<OdooTask, 'customer' | 'customerId' | 'place'>): boolean {
+  return !job.partnerId && !!t.customerId && !!t.place && squash(job.customer) === squash(t.place) && squash(t.place) !== squash(t.customer);
 }
 
 export interface CustomerSummary {

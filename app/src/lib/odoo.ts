@@ -516,6 +516,18 @@ export class OdooClient {
     }
   }
 
+  /** The customers the houses belong to, with their names and phone numbers. Empty when Odoo won't say: the owner's name still comes with the house. */
+  private async houseOwners(locs: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+    const ids = [...new Set(locs.flatMap((l) => (Array.isArray(l.owner_id) ? [l.owner_id[0] as number] : [])))];
+    if (ids.length === 0) return [];
+    try {
+      const pf = await this.partnerFields();
+      return (await this.call('res.partner', 'read', [ids], { fields: ['name', 'phone', ...(pf.includes('mobile') ? ['mobile'] : [])] })) as Record<string, unknown>[];
+    } catch {
+      return [];
+    }
+  }
+
   private async readWhere(domain: unknown[], opts: { newest?: boolean; limit?: number; offset?: number } = {}): Promise<OdooTask[]> {
     const s = this.session;
     if (s.kind === 'none') return [];
@@ -527,8 +539,8 @@ export class OdooClient {
       const rows = (await this.call('fsm.order', 'search_read', [domain], { fields, ...page, order })) as Record<string, unknown>[];
       const locIds = [...new Set(rows.map((r) => (Array.isArray(r.location_id) ? (r.location_id[0] as number) : 0)).filter(Boolean))];
       const locs = locIds.length ? ((await this.call('fsm.location', 'read', [locIds], { fields: [...(await this.contactFields()), 'owner_id'] })) as Record<string, unknown>[]) : [];
-      await this.fillHouseAddresses(locs);
-      return rows.map((r) => orderToTask(r, locs));
+      const [owners] = await Promise.all([this.houseOwners(locs), this.fillHouseAddresses(locs)]);
+      return rows.map((r) => orderToTask(r, locs, owners));
     }
     const fields = ['name', 'partner_id', 'stage_id', s.assignField, ...s.fields];
     const order = this.has('planned_date_begin') ? `planned_date_begin ${dir}, id ${dir}` : this.has('date_deadline') ? `date_deadline ${dir}, id ${dir}` : `id ${dir}`;

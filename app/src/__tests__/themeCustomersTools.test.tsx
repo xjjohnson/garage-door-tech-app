@@ -57,7 +57,7 @@ describe('Job detail in each theme layout', () => {
       await renderApp();
       await fireEvent.press(await screen.findByTestId('today-next'));
       expect(await screen.findByTestId('job-steps')).toBeTruthy();
-      expect(screen.getByTestId('job-next')).toBeTruthy();
+      expect(screen.getByTestId('job-step-onMyWay').props.accessibilityLabel).toBe('On my way, next');
       expect(screen.getByTestId('job-visit')).toBeTruthy();
       if (layout === 'assign') expect(screen.getByTestId('job-reassign')).toBeTruthy();
       if (layout === 'billing') expect(screen.getByTestId('job-money')).toBeTruthy();

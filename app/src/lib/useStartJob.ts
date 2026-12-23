@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { DEFAULT_MATCH_FORM } from './forms';
 import { Job } from './jobs';
 import { log } from './log';
+import { namedAfterHouse } from './customers';
 import type { OdooTask } from './odoo';
 import { cleanNotes, type OdooJobRef } from './odooJobs';
 import { Appointment } from './schedule';
@@ -24,10 +25,10 @@ export const odooIdOfVisit = (a: Pick<Appointment, 'id'>): number | undefined =>
 export function useJobForOdoo() {
   const { jobs, add, setOdooJob } = useJobs();
   return useCallback(
-    (ref: OdooJobRef, from: { customer: string; address: string; phone: string; what: string; notes?: string }): Job => {
+    (ref: OdooJobRef, from: { customer: string; address: string; phone: string; what: string; notes?: string; partnerId?: number }): Job => {
       const existing = jobs.find((j) => j.odooJob?.id === ref.id && j.odooJob.model === ref.model);
       if (existing) return existing;
-      const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: from.customer, address: from.address, phone: from.phone, notes: from.notes ?? '' }, { title: '' }, { what: from.what });
+      const job = add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: from.customer, address: from.address, phone: from.phone, notes: from.notes ?? '' }, { title: '' }, { what: from.what, partnerId: from.partnerId });
       setOdooJob(job.id, ref);
       log.info('job', `made ${job.id} for Odoo ${ref.name}`);
       return job;
@@ -43,14 +44,16 @@ export const jobModel = (kind: 'oca' | 'task' | 'none'): OdooJobRef['model'] => 
 export function useOpenOdooJob() {
   const jobFor = useJobForOdoo();
   const { client } = useOdoo();
+  const { setPartner } = useJobs();
   return useCallback(
     (t: OdooTask): Job => {
       const ref: OdooJobRef = { model: jobModel(client?.session.kind ?? 'oca'), id: t.id, name: t.name };
-      const job = jobFor(ref, { customer: t.customer, address: t.address, phone: t.phone, what: firstLine(t.notes), notes: t.notes });
+      const job = jobFor(ref, { customer: t.customer, address: t.address, phone: t.phone, what: firstLine(t.notes), notes: t.notes, partnerId: t.customerId });
+      if (namedAfterHouse(job, t)) setPartner(job.id, { partnerId: t.customerId!, customer: t.customer, phone: t.phone });
       router.push({ pathname: '/job/[id]', params: { id: job.id } });
       return job;
     },
-    [jobFor, client],
+    [jobFor, client, setPartner],
   );
 }
 
@@ -76,7 +79,7 @@ export function useStartJob() {
       const odooId = odooIdOfVisit(a);
       const job =
         odooId !== undefined
-          ? jobFor({ model: jobModel(client?.session.kind ?? 'oca'), id: odooId, name: a.odooName ?? '' }, { customer: a.name, address: a.address, phone: a.phone, what: a.what })
+          ? jobFor({ model: jobModel(client?.session.kind ?? 'oca'), id: odooId, name: a.odooName ?? '' }, { customer: a.name, address: a.address, phone: a.phone, what: a.what, partnerId: a.partnerId })
           : add({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: a.name, address: a.address, phone: a.phone, notes: '' }, { title: '' }, { what: a.what, customerId: a.customerId });
       update(a.id, { jobId: job.id });
       log.info('job', `made ${job.id} for visit ${a.id}`);
