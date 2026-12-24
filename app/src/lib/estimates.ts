@@ -31,9 +31,10 @@ export const awaitingPick = (s: EstimateSet) => !s.ticket.pickedAt && choosing(s
 
 const hasContent = (t: Ticket) => t.lines.length > 0 || !!t.order || !!t.deposits?.length;
 
-/** The name to show: its title, or "Estimate 2" by position (the ticket is first). */
+/** The name to show: its title, or "Option 2" by position (the ticket is first). The names the app gives by itself are saved as "Estimate 2". */
 export function estimateName(t: Ticket, index: number): string {
-  return t.title?.trim() || `Estimate ${index + 1}`;
+  const title = t.title?.trim() ?? '';
+  return title.replace(/^Estimate (\d+)$/, 'Option $1') || `Option ${index + 1}`;
 }
 
 /** The set as a list in display order: the one being worked on, then the others. */

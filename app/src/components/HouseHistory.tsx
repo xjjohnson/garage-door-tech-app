@@ -19,7 +19,7 @@ import { Invoice, invoiceNo } from '../lib/invoices';
 import { useInvoices } from '../lib/useInvoices';
 import { useJobs } from '../lib/useJobs';
 import { useOdoo } from '../lib/useOdoo';
-import { colors, radius, type, bw, fs, rad, sp } from '../theme';
+import { colors, radius, touch, type, bw, fs, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
 export const HOUSE_STORAGE_KEY = 'odoo-house/v2';
@@ -124,12 +124,22 @@ export function useHouseHistory(orderId: number | undefined, where?: { partnerId
 export function HouseCard({ orderId, partnerId, address, now = Date.now }: { orderId: number | undefined; partnerId?: number; address?: string; now?: () => number }) {
   const styles = useStyles();
   const { house, error } = useHouseHistory(orderId, { partnerId, address });
+  const [open, setOpen] = useState(false);
+  const { invoices } = useInvoices();
+  const { jobs } = useJobs();
   if (!orderId) return null;
   if (!house) return error ? <Text style={styles.meta}>Couldn&apos;t read this house from Odoo: {error}</Text> : null;
   const t = now();
   return (
     <View style={styles.card} testID="house-card">
-      <Text style={styles.label}>House history</Text>
+      <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: open }} testID="house-card-open" style={styles.top}>
+        <View style={styles.grow}>
+          <Text style={styles.name}>This house</Text>
+          <Text style={styles.meta}>{houseLine(house, t)}</Text>
+        </View>
+        <Text style={styles.chevron}>{open ? '–' : '+'}</Text>
+      </Pressable>
+      {!open ? null : <>
       {house.lastVisit ? <Text style={styles.body}>Last visit {formatJobDate(house.lastVisit)}</Text> : null}
       <Text style={styles.sub}>Doors and openers</Text>
       {house.equipment.length === 0 ? <Text style={styles.meta}>None on file in Odoo for this house.</Text> : null}
@@ -139,11 +149,18 @@ export function HouseCard({ orderId, partnerId, address, now = Date.now }: { ord
           <View key={e.id} style={styles.item} testID={`house-equipment-${e.id}`}>
             <Text style={styles.body}>{e.name}</Text>
             {w ? <Text style={[styles.meta, w.active ? styles.ok : styles.ended]}>{w.text}</Text> : null}
-            {e.lines.filter((l) => !/^Warranty on /.test(l)).map((l, i) => (
-              <Text key={i} style={styles.meta}>
-                {l}
-              </Text>
-            ))}
+            {e.lines.filter((l) => !/^Warranty on /.test(l)).map((l, i) => {
+              const inv = soldInvoice(l, invoices);
+              return inv ? (
+                <Pressable key={i} onPress={() => openSold(inv, jobs)} accessibilityRole="link" testID={`house-sold-${e.id}`} style={styles.link}>
+                  <Text style={[styles.meta, styles.linkText]}>{l} ›</Text>
+                </Pressable>
+              ) : (
+                <Text key={i} style={styles.meta}>
+                  {l}
+                </Text>
+              );
+            })}
           </View>
         );
       })}
@@ -158,6 +175,7 @@ export function HouseCard({ orderId, partnerId, address, now = Date.now }: { ord
           <Text style={styles.meta}>{[v.when !== undefined ? formatJobDate(v.when) : '', v.stage].filter(Boolean).join(' · ')}</Text>
         </View>
       ))}
+      </>}
     </View>
   );
 }
@@ -168,8 +186,13 @@ const useStyles = makeStyles(() => ({
   badgeDark: { color: colors.onHead },
   repeat: { fontSize: fs(13), fontWeight: '800', color: colors.onSelected, backgroundColor: colors.selected, borderRadius: 999, paddingHorizontal: sp(10), paddingVertical: sp(3), overflow: 'hidden' },
   badge: { fontSize: fs(16), fontWeight: '800', color: colors.text },
-  card: { backgroundColor: colors.card, borderRadius: rad(12), padding: sp(12), gap: sp(6) },
-  label: { fontSize: fs(15), fontWeight: '800', color: colors.muted },
+  card: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: bw(1), borderColor: colors.line, paddingHorizontal: sp(14), paddingVertical: sp(10), gap: sp(6) },
+  top: { flexDirection: 'row', alignItems: 'center', gap: sp(8), minHeight: touch.min },
+  grow: { flex: 1, gap: sp(2) },
+  name: { fontSize: type.body, fontWeight: '800', color: colors.text },
+  chevron: { fontSize: type.big, fontWeight: '700', color: colors.muted },
+  link: { minHeight: 40, justifyContent: 'center' },
+  linkText: { color: colors.selected, textDecorationLine: 'underline' },
   sub: { fontSize: fs(15), fontWeight: '800', color: colors.text, marginTop: sp(6) },
   item: { gap: sp(1) },
   body: { fontSize: type.body, fontWeight: '700', color: colors.text },
@@ -178,14 +201,7 @@ const useStyles = makeStyles(() => ({
   ended: { color: colors.stop },
 }));
 
-/** "Opener 2" and "Door 1" style chips for the house's equipment records; tap one for its history and warranty. */
-export function EquipmentChips({ orderId, partnerId, address, now = Date.now, onDark }: { orderId: number | undefined; partnerId?: number; address?: string; now?: () => number; onDark?: boolean }) {
-  const { house } = useHouseHistory(orderId, { partnerId, address });
-  if (!orderId || !house) return null;
-  return <ChipList equipment={house.equipment} now={now} onDark={onDark} />;
-}
-
-/** The same chips for every door and opener across a customer's houses. */
+/** "Opener 2" and "Door 1" style chips for every door and opener across a customer's houses; tap one for its history and warranty. */
 export function CustomerEquipmentChips({ partnerId, now = Date.now, onDark }: { partnerId: number | undefined; now?: () => number; onDark?: boolean }) {
   const { client } = useOdoo();
   const [equipment, setEquipment] = useState<HouseEquipment[]>([]);
@@ -211,6 +227,15 @@ export function CustomerEquipmentChips({ partnerId, now = Date.now, onDark }: { 
 function soldInvoice(line: string, invoices: Invoice[]): Invoice | undefined {
   const m = /^Sold: .*\(invoice (.+)\)$/.exec(line);
   return m ? invoices.find((i) => invoiceNo(i) === m[1] || i.number === m[1]) : undefined;
+}
+
+const openSold = (inv: Invoice, jobs: { id: string }[]) => router.push(jobs.some((j) => j.id === inv.jobId) ? { pathname: '/job/[id]', params: { id: inv.jobId } } : { pathname: '/invoice/[id]', params: { id: inv.id } });
+
+/** What the closed House card says: "2 on file · 1 in warranty · last visit Dec 9". */
+export function houseLine(house: House, now: number): string {
+  const covered = house.equipment.filter((e) => warrantyStatus(e, now)?.active).length;
+  const parts = [house.equipment.length ? `${house.equipment.length} on file` : '', covered ? `${covered} in warranty` : '', house.lastVisit ? `last visit ${formatJobDate(house.lastVisit)}` : ''].filter(Boolean);
+  return parts.join(' · ') || (house.visits.length ? `${house.visits.length} ${house.visits.length === 1 ? 'visit' : 'visits'}` : 'Nothing on file yet');
 }
 
 function ChipList({ equipment, now, onDark, testID = 'equipment-chips' }: { equipment: HouseEquipment[]; now: () => number; onDark?: boolean; testID?: string }) {
@@ -248,7 +273,7 @@ function ChipList({ equipment, now, onDark, testID = 'equipment-chips' }: { equi
           {sel.lines.filter((l) => !/^Warranty on /.test(l)).map((l, i) => {
             const inv = soldInvoice(l, invoices);
             return inv ? (
-              <Pressable key={i} onPress={() => router.push(jobs.some((j) => j.id === inv.jobId) ? { pathname: '/job/[id]', params: { id: inv.jobId } } : { pathname: '/invoice/[id]', params: { id: inv.id } })} accessibilityRole="link" testID={`equipment-sold-${sel.id}`} style={chipStyles.soldLink}>
+              <Pressable key={i} onPress={() => openSold(inv, jobs)} accessibilityRole="link" testID={`equipment-sold-${sel.id}`} style={chipStyles.soldLink}>
                 <Text style={[chipStyles.detailLine, chipStyles.linkText]}>{l} ›</Text>
               </Pressable>
             ) : (

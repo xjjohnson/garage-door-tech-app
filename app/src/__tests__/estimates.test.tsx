@@ -208,7 +208,7 @@ describe('Estimates (screen)', () => {
     await fireEvent.press(screen.getByTestId('ticket-show'));
     await settle();
     const page = screen.getByTestId('customer-view');
-    expect(page).toHaveTextContent(/For Josh.*Estimate 1.*Repair the spring.*\$150.*Estimate 2.*Replace the door.*\$900/);
+    expect(page).toHaveTextContent(/For Josh.*Option 1.*Repair the spring.*\$150.*Option 2.*Replace the door.*\$900/);
     expect(page).not.toHaveTextContent(/Odoo|truck|Remove|quotation/i);
     expect(screen.getByTestId('customer-foot')).toHaveTextContent(/estimated tax/);
     await signNow(`customer-choose-${repairId}`);

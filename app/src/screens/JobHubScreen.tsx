@@ -1,19 +1,21 @@
 import { router } from 'expo-router';
 import { useTech } from '../lib/useDepartments';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, Modal, Pressable, View } from 'react-native';
 import { Text } from '../components/AppText';
-import { Action, NavRow, QuickAction } from '../components/Buttons';
-import { Dock } from '../components/Page';
+import { Action, NavRow, Pill } from '../components/Buttons';
+import { Icon } from '../components/Icon';
+import { JobOptions } from '../components/JobOptions';
+import { Dock, PageHeading } from '../components/Page';
 import { JobExtras } from '../components/JobExtras';
-import { Pressable } from 'react-native';
-import { SectionTitle } from '../components/controls';
-import { CustomerBadgeLine, EquipmentChips, HouseCard } from '../components/HouseHistory';
+import { CustomerBadgeLine, HouseCard, useHouseHistory } from '../components/HouseHistory';
 import { JobParts } from '../components/JobParts';
 import { CloseNeeds } from '../components/CloseNeeds';
 import { OdooNotes } from '../components/OdooNotes';
 import { jobAddress, useJobCustomer } from './JobAddressScreen';
 import { checkCounts } from '../lib/inspection';
+import { photosFor } from '../lib/attachments';
+import { loadHousePhoto, savedHousePhoto } from '../lib/housePhoto';
 import { balance, invoiceLabel, invoiceStatus, STATUS_LABEL } from '../lib/invoices';
 import { Job, jobName, phoneLink } from '../lib/jobs';
 import { jobInvoice, jobSteps, nextStep, onSiteFor, smsLink, StepId } from '../lib/jobSteps';
@@ -21,7 +23,7 @@ import { log } from '../lib/log';
 import { formatMoney } from '../lib/prices';
 import { dayLabel, formatTime, mapsLink, onMyWayText, windowLabel } from '../lib/schedule';
 import { useSchedule } from '../lib/useSchedule';
-import { currentTotals, signedNow, subtotal } from '../lib/ticket';
+import { currentTotals, hasPriced, signedNow, subtotal } from '../lib/ticket';
 import { useInvoices } from '../lib/useInvoices';
 import { houseOf, NoteTarget } from '../lib/odooNotes';
 import { useJobs } from '../lib/useJobs';
@@ -33,7 +35,7 @@ import { signatureFor } from '../lib/attachments';
 import { signaturePng } from '../lib/signaturePng';
 import { sendJobSignature } from '../lib/odooJobs';
 import { EtaPicker } from '../components/EtaPicker';
-import { colors, layouts, radius, shadow, touch, type, bw, fs, rad, sz, sp } from '../theme';
+import { colors, layouts, radius, touch, type, bw, fs, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
 type Tab = 'overview' | 'work' | 'photos' | 'notes';
@@ -53,11 +55,39 @@ const STATUS_BUTTONS: [StepId, string][] = [
 
 const open = (url: string | undefined) => url && Linking.openURL(url).catch(() => undefined);
 
+/** The picture for the top of the job: the house's in Odoo, else the last photo taken on this phone for the job. */
+function useHousePhoto(job: Job | undefined, address: string, partnerId: number | undefined): string | undefined {
+  const { client } = useOdoo();
+  const attachments = useAttachments();
+  const orderId = job?.odooJob?.model === 'fsm.order' ? job.odooJob.id : undefined;
+  const { house } = useHouseHistory(orderId, { partnerId, address });
+  const [uri, setUri] = useState<string | undefined>();
+  const locationId = house?.locationId;
+  useEffect(() => {
+    setUri(undefined);
+    if (!orderId) return;
+    let live = true;
+    const key = `${client ? `${client.session.url}|${client.session.db}` : ''}|${orderId}`;
+    (async () => {
+      const kept = await savedHousePhoto(key);
+      if (live && kept) setUri((u) => u ?? kept.uri);
+      if (!client || locationId === undefined) return;
+      const now = await loadHousePhoto(client, key, orderId, locationId || undefined);
+      if (live && now) setUri(now);
+    })().catch((e) => log.warn('odoo', `house photo: ${e instanceof Error ? e.message : String(e)}`));
+    return () => {
+      live = false;
+    };
+  }, [client, orderId, locationId]);
+  const mine = job ? photosFor(attachments, job.id) : [];
+  return uri ?? mine[mine.length - 1]?.uri;
+}
+
 /**
  * One job, start to finish. The bar at the bottom shows where it is
  * and moves it along: On my way, Arrived, Work done, Paid. Everything else about the job is one tap away.
  */
-export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => number }) {
+export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id: string; startTab?: Tab; now?: () => number }) {
   const styles = useStyles();
   const { jobs, loaded, setStep, setStatus, setWorkSignatureSent } = useJobs();
   const attachments = useAttachments();
@@ -68,7 +98,8 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
   const [, tick] = useState(0);
   // Which text the minutes picker is for: the On my way button, or an ETA update.
   const [etaPick, setEtaPick] = useState<false | 'omw' | 'eta'>(false);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(startTab);
+  const [menu, setMenu] = useState(false);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30000);
     return () => clearInterval(t);
@@ -76,6 +107,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
 
   const job = jobs.find((j) => j.id === id);
   const customer = useJobCustomer(job);
+  const photo = useHousePhoto(job, job ? jobAddress(job, customer) : '', customer?.odooId);
   if (!job) return <Text style={styles.note}>{loaded ? "That job isn't saved on this phone any more." : 'Loading...'}</Text>;
 
   const visit = appointments.filter((a) => a.jobId === job.id && a.status === 'booked').sort((a, b) => a.start - b.start)[0];
@@ -127,13 +159,18 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
     if (job.status !== 'done') setStatus(job.id, 'done');
   };
 
-  const visitRow = (
-    <NavRow
-        label="Visit"
-        detail={visit ? `${dayLabel(visit.start, now())} ${windowLabel(visit)}${job.odooJob ? ` · ${job.odooJob.name} in Odoo` : ''}${tech ? '' : ' · change'}` : job.odooJob ? `Not booked · ${job.odooJob.name} in Odoo` : 'Not booked · book a time'}
-        {...(tech && visit ? { onPress: () => undefined } : { href: { pathname: '/schedule', params: { job: job.id } } as const })}
-        testID="job-visit"
-      />
+  const canBook = !(tech && visit);
+  const visitCard = (
+    <Pressable disabled={!canBook} onPress={() => router.push({ pathname: '/schedule', params: { job: job.id } })} accessibilityRole="button" testID="job-visit" style={({ pressed }) => [styles.card, styles.flush, pressed && styles.pressed]}>
+      {visit?.windowMinutes ? <Text style={styles.band}>Arrive {windowLabel(visit)}</Text> : null}
+      <View style={[styles.between, styles.pad]}>
+        <View style={styles.grow}>
+          <Text style={styles.name}>{visit ? (visit.windowMinutes ? dayLabel(visit.start, now()) : `${dayLabel(visit.start, now())} ${windowLabel(visit)}`) : 'Not booked yet'}</Text>
+          {visit ? null : <Text style={styles.sub}>Book a time</Text>}
+        </View>
+        {canBook ? <Text style={styles.link}>{visit ? 'Change' : 'Book'}</Text> : null}
+      </View>
+    </Pressable>
   );
   const etaPicker = (
     <EtaPicker
@@ -148,37 +185,42 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
   const quoted = job.ticket ? currentTotals(job.ticket)?.total ?? subtotal(job.ticket) : 0;
   const owed = inv ? balance(inv) : quoted;
 
+  const status = job.status === 'done' && steps.every((x) => x.done) ? 'Finished' : site ? `On site ${site}` : job.steps?.onMyWayAt ? `On the way since ${formatTime(job.steps.onMyWayAt)}` : 'Not started';
+  const address = jobAddress(job, customer);
+  const priced = !!job.ticket && [job.ticket, ...(job.estimates ?? []).filter((t) => !t.declinedAt)].some(hasPriced);
+  const signed = !!job.ticket && !!signedNow(job.ticket);
+  const canText = !!smsLink(job.phone, '');
+  const overview = tab === 'overview';
+  const toggleDone = () => setStatus(job.id, job.status === 'done' ? 'open' : 'done');
+
   return (
     <View style={styles.stack} testID="job-hub">
-      <View style={styles.hero} testID="job-hero">
-        <View style={styles.chipRow}>
-          <Text style={styles.statusChip} testID="job-hub-status">
-            {job.status === 'done' && steps.every((x) => x.done) ? 'Finished' : site ? `On site ${site}` : job.steps?.onMyWayAt ? `On the way since ${formatTime(job.steps.onMyWayAt)}` : 'Not started'}
+      <PageHeading title={overview ? 'Job' : jobName(job)} tag={overview ? undefined : status} photo={overview ? photo : undefined} onMenu={() => setMenu(true)} />
+      {overview ? (
+        <View style={styles.top} testID="job-hero">
+          <View style={styles.between}>
+            <Text style={[styles.sub, styles.grow]} testID="job-hub-what">{[job.odooJob ? `Job ${job.odooJob.name}` : '', job.what].filter(Boolean).join(' · ')}</Text>
+            <Text style={styles.statusChip} testID="job-hub-status">{status}</Text>
+          </View>
+          <Text style={styles.title} accessibilityRole="header" testID="job-hub-title">
+            {jobName(job)}
           </Text>
-          <CustomerBadgeLine partnerId={customer?.odooId} testID="job-badge" onDark />
+          <View style={styles.pills}>
+            {inv ? (
+              <Pill on label="Open invoice" onPress={() => router.push({ pathname: '/invoice/[id]', params: { id: inv.id } })} testID="job-top-invoice" />
+            ) : priced ? (
+              <>
+                <Pill on label="Present" hint="Shows the customer their estimate" onPress={() => router.push({ pathname: '/ticket-show/[id]', params: { id: job.id } })} testID="job-present" />
+                <Pill on label="Send" hint="Emails the estimate" onPress={() => router.push({ pathname: '/ticket/[id]', params: { id: job.id, send: '1' } })} testID="job-send" />
+                {signed ? null : <Pill on label="Approve" hint="Opens the estimate for the customer to sign" onPress={() => router.push({ pathname: '/ticket-show/[id]', params: { id: job.id, sign: '1' } })} testID="job-approve" />}
+              </>
+            ) : (
+              <Pill on label="Start the ticket" onPress={() => router.push({ pathname: '/ticket/[id]', params: { id: job.id } })} testID="job-start-ticket" />
+            )}
+          </View>
         </View>
-        <Text style={styles.title} accessibilityRole="header" testID="job-hub-title">
-          {jobName(job)}
-        </Text>
-        {job.what ? <Text style={styles.what} testID="job-hub-what">{job.what}</Text> : null}
-        {jobAddress(job, customer) ? <Text style={styles.sub}>{jobAddress(job, customer)}</Text> : null}
-        {job.odooJob?.model === 'fsm.order' ? <EquipmentChips orderId={job.odooJob.id} partnerId={customer?.odooId} address={jobAddress(job, customer)} now={now} onDark /> : null}
-      </View>
-      {layouts.jobDetail === 'directions' && maps ? <Action primary label="Go · Directions" onPress={() => open(maps)} testID="job-go" /> : null}
-      <View style={styles.row}>
-        {tel ? <QuickAction icon="phone" label="Call" onPress={() => open(tel)} testID="job-call" /> : null}
-        {smsLink(job.phone, '') ? <QuickAction icon="chat" label="Text" onPress={() => open(smsLink(job.phone, ''))} testID="job-text" /> : null}
-        {smsLink(job.phone, '') ? <QuickAction icon="clock" label="ETA" onPress={() => setEtaPick((v) => (v === 'eta' ? false : 'eta'))} testID="job-eta" /> : null}
-        {maps ? <QuickAction icon="pin" label="Directions" onPress={() => open(maps)} testID="job-directions" /> : null}
-      </View>
-      {etaPick === 'eta' ? etaPicker : null}
-
-      {layouts.jobDetail === 'assign' ? (
-        <>
-          {visitRow}
-          {tech ? null : <Action label="Reassign or reschedule" onPress={() => router.push({ pathname: '/schedule', params: { job: job.id } })} testID="job-reassign" />}
-        </>
       ) : null}
+      {layouts.jobDetail === 'directions' && maps && overview ? <Action primary label="Go · Directions" onPress={() => open(maps)} testID="job-go" /> : null}
       {layouts.jobDetail === 'billing' ? (
         <View style={styles.moneyRow} testID="job-money">
           <View style={styles.money}><Text style={styles.moneyLabel}>QUOTE</Text><Text style={styles.moneyValue}>{quoted > 0 ? formatMoney(quoted) : '–'}</Text></View>
@@ -203,27 +245,55 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
       {tab === 'overview' ? (
         <>
 
-      {layouts.jobDetail === 'assign' ? null : visitRow}
-      {job.customerId ? <NavRow label="Customer" detail={job.customer || 'Their doors and history'} href={{ pathname: '/customer/[id]', params: { id: job.customerId } }} testID="job-open-customer" /> : null}
-      {customer?.odooId ? <NavRow label="Address" detail={`${jobAddress(job, customer) || 'No address'} · change`} href={{ pathname: '/job-address/[id]', params: { id: job.id } }} testID="job-open-address" /> : null}
-      {job.odooJob?.model === 'fsm.order' ? <HouseCard orderId={job.odooJob.id} partnerId={customer?.odooId} address={jobAddress(job, customer)} now={now} /> : null}
+      {visitCard}
+      {layouts.jobDetail === 'assign' && !tech ? <Action label="Reassign or reschedule" onPress={() => router.push({ pathname: '/schedule', params: { job: job.id } })} testID="job-reassign" /> : null}
+      <View style={[styles.card, styles.pad]} testID="job-customer">
+        <Text style={styles.name}>{jobName(job)}</Text>
+        {tel || canText ? (
+          <View style={styles.row}>
+            {tel ? <Soft icon="phone" label="Call" onPress={() => open(tel)} testID="job-call" /> : null}
+            {canText ? <Soft icon="chat" label="Text" onPress={() => open(smsLink(job.phone, ''))} testID="job-text" /> : null}
+            {canText ? <Soft icon="clock" label="ETA" onPress={() => setEtaPick((v) => (v === 'eta' ? false : 'eta'))} testID="job-eta" /> : null}
+          </View>
+        ) : null}
+        {etaPick === 'eta' ? etaPicker : null}
+        <View style={[styles.between, styles.ruled]}>
+          <Pressable disabled={!customer?.odooId} onPress={() => router.push({ pathname: '/job-address/[id]', params: { id: job.id } })} accessibilityRole="button" accessibilityHint="Change the address" testID="job-open-address" style={({ pressed }) => [styles.grow, styles.tall, pressed && styles.pressed]}>
+            <Text style={styles.body}>{address || 'No address'}</Text>
+            {customer?.odooId ? <Text style={styles.link}>Change</Text> : null}
+          </Pressable>
+          {maps ? (
+            <Pressable onPress={() => open(maps)} accessibilityRole="button" accessibilityLabel="Directions" testID="job-directions" style={({ pressed }) => [styles.round, pressed && styles.pressed]}>
+              <Icon name="pin" size={24} color={colors.text} />
+            </Pressable>
+          ) : null}
+        </View>
+        {job.customerId ? (
+          <Pressable onPress={() => router.push({ pathname: '/customer/[id]', params: { id: job.customerId! } })} accessibilityRole="button" testID="job-open-customer" style={({ pressed }) => [styles.between, styles.ruled, styles.tall, pressed && styles.pressed]}>
+            <View style={styles.grow}>
+              <Text style={styles.body}>Customer history</Text>
+              <CustomerBadgeLine partnerId={customer?.odooId} testID="job-badge" />
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {job.odooJob?.model === 'fsm.order' ? <HouseCard orderId={job.odooJob.id} partnerId={customer?.odooId} address={address} now={now} /> : null}
         <JobExtras job={job} partnerId={customer?.odooId} />
         </>
       ) : null}
       {tab === 'work' ? (
         <>
+      <JobOptions job={job} now={now} />
+      <View style={[styles.card, styles.rowCard]}>
       <NavRow
+        bare
         label="Inspection"
         detail={job.inspection ? `${checkCounts(job.inspection).done} of ${checkCounts(job.inspection).total} checked · ${checkCounts(job.inspection).fix} flagged` : 'Checklist, photos and signature'}
         href={{ pathname: '/inspection/[id]', params: { id: job.id } }}
         testID="job-open-inspection"
       />
-      <NavRow
-        label="Ticket"
-        detail={ticketDetail(job)}
-        href={{ pathname: '/ticket/[id]', params: { id: job.id } }}
-        testID="job-open-ticket"
-      />
+      </View>
       <JobParts jobId={job.id} />
       {inv ? (
         <NavRow
@@ -240,7 +310,7 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
           setStep(job.id, 'workDoneAt', undefined);
           if (job.status === 'done') setStatus(job.id, 'open');
         }} testID="job-undo-work" /> : null}
-        <Action label={job.status === 'done' ? 'Reopen job' : 'Close job'} grow onPress={() => setStatus(job.id, job.status === 'done' ? 'open' : 'done')} testID="job-close" />
+        <Action label={job.status === 'done' ? 'Reopen job' : 'Close job'} grow onPress={toggleDone} testID="job-close" />
       </View>
         </>
       ) : null}
@@ -294,6 +364,16 @@ export function JobHubScreen({ id, now = Date.now }: { id: string; now?: () => n
           })}
         </View>
       </Dock>
+      <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setMenu(false)} accessibilityLabel="Close" testID="job-menu-close">
+          <View style={styles.sheet} testID="job-menu">
+            {canBook ? <Action label={visit ? 'Change the visit' : 'Book a time'} onPress={() => { setMenu(false); router.push({ pathname: '/schedule', params: { job: job.id } }); }} testID="job-menu-visit" /> : null}
+            {customer?.odooId ? <Action label="Change the address" onPress={() => { setMenu(false); router.push({ pathname: '/job-address/[id]', params: { id: job.id } }); }} testID="job-menu-address" /> : null}
+            <Action label="Photos & files" onPress={() => { setMenu(false); router.push({ pathname: '/photos/[id]', params: { id: job.id } }); }} testID="job-menu-photos" />
+            <Action label={job.status === 'done' ? 'Reopen job' : 'Close job'} onPress={() => { setMenu(false); toggleDone(); }} testID="job-menu-done" />
+          </View>
+        </Pressable>
+      </Modal>
       <SignatureSheet
         visible={signing}
         title="Work done"
@@ -356,14 +436,15 @@ function JobNotes({ job, now }: { job: NonNullable<Job['odooJob']>; now: () => n
   );
 }
 
-/** "3 items · $485", or what to do when the ticket is empty. */
-function ticketDetail(job: Job): string {
-  const t = job.ticket;
-  if (!t || t.lines.length === 0) return 'Services and materials from the price book';
-  const shown = currentTotals(t)?.total ?? subtotal(t);
-  const est = t.estimateAt ? `Estimate${t.order ? ` ${t.order.name}` : ''} · ` : '';
-  const sg = signedNow(t) ? `Signed by ${t.signed!.by || 'customer'} · ` : '';
-  return `${est}${sg}${t.lines.length === 1 ? '1 item' : `${t.lines.length} items`} · ${formatMoney(shown)}${currentTotals(t) ? '' : ' before tax'}`;
+/** A soft button with its icon beside the name. */
+function Soft({ icon, label, onPress, testID }: { icon: 'phone' | 'chat' | 'clock'; label: string; onPress: () => void; testID: string }) {
+  const styles = useStyles();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID} style={({ pressed }) => [styles.soft, pressed && styles.pressed]}>
+      <Icon name={icon} size={20} color={colors.text} />
+      <Text style={styles.softText}>{label}</Text>
+    </Pressable>
+  );
 }
 
 const useStyles = makeStyles(() => ({
@@ -373,34 +454,43 @@ const useStyles = makeStyles(() => ({
   moneyValue: { fontSize: fs(20), fontWeight: '800', color: colors.text },
   moneyOwed: { color: colors.warn },
   stack: { gap: sp(12) },
-  tabs: { flexDirection: 'row', gap: sp(6) },
-  tab: { paddingHorizontal: sp(14), minHeight: sz(40), justifyContent: 'center', borderRadius: radius.pill },
-  tabOn: { backgroundColor: colors.selected },
-  tabText: { fontSize: fs(15), fontWeight: '700', color: colors.muted },
-  tabTextOn: { color: colors.onSelected },
+  tabs: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.line },
+  tab: { paddingHorizontal: sp(8), minHeight: touch.min, justifyContent: 'center', borderBottomWidth: 4, borderBottomColor: 'transparent' },
+  tabOn: { borderBottomColor: colors.selected },
+  tabText: { fontSize: type.body, fontWeight: '700', color: colors.muted },
+  tabTextOn: { color: colors.selected, fontWeight: '800' },
   row: { flexDirection: 'row', gap: sp(8) },
-  hero: { backgroundColor: colors.head, borderRadius: radius.sheet, padding: sp(16), gap: sp(6), ...shadow },
-  chipRow: { flexDirection: 'row', alignItems: 'center', gap: sp(8), flexWrap: 'wrap' },
-  statusChip: { fontSize: fs(12), fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase', color: colors.onHead, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: sp(10), paddingVertical: sp(4), borderRadius: radius.pill, overflow: 'hidden' },
-  title: { fontSize: fs(24), fontWeight: '800', color: colors.onHead },
-  what: { fontSize: fs(17), fontWeight: '700', color: colors.onHead },
-  sub: { fontSize: fs(16), fontWeight: '600', color: colors.onHead, opacity: 0.85 },
+  top: { gap: sp(8) },
+  between: { flexDirection: 'row', alignItems: 'center', gap: sp(10) },
+  grow: { flex: 1 },
+  tall: { minHeight: touch.min, justifyContent: 'center' },
+  pad: { padding: sp(14), gap: sp(10) },
+  flush: { padding: 0, gap: 0, overflow: 'hidden' },
+  rowCard: { paddingVertical: 0 },
+  ruled: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: sp(8) },
+  band: { backgroundColor: colors.info, color: colors.text, fontSize: type.body, fontWeight: '800', textAlign: 'center', paddingVertical: sp(10) },
+  link: { fontSize: fs(16), fontWeight: '800', color: colors.selected },
+  chevron: { fontSize: type.big, fontWeight: '700', color: colors.muted },
+  round: { width: touch.min, height: touch.min, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.info },
+  soft: { flex: 1, minHeight: touch.min, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: sp(6), borderRadius: radius.pill, backgroundColor: colors.bg },
+  softText: { fontSize: type.body, fontWeight: '800', color: colors.text },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: sp(8) },
+  pressed: { opacity: 0.7 },
+  backdrop: { flex: 1, backgroundColor: colors.backdrop, justifyContent: 'flex-end' },
+  sheet: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: sp(16), paddingBottom: sp(32), gap: sp(10) },
+  statusChip: { fontSize: fs(14), fontWeight: '800', color: colors.text, backgroundColor: colors.info, paddingHorizontal: sp(10), paddingVertical: sp(4), borderRadius: 8, overflow: 'hidden' },
+  title: { fontSize: fs(26), fontWeight: '800', color: colors.text },
+  name: { fontSize: fs(19), fontWeight: '800', color: colors.text },
+  sub: { fontSize: fs(16), fontWeight: '600', color: colors.muted },
   statusRow: { flexDirection: 'row', gap: sp(6) },
   statusBtn: { flex: 1, minHeight: touch.min, alignItems: 'center', justifyContent: 'center', paddingHorizontal: sp(4), borderRadius: radius.field, backgroundColor: colors.card, borderWidth: bw(1.5), borderColor: colors.line },
   statusDone: { backgroundColor: colors.info, borderColor: colors.info },
   statusNext: { backgroundColor: colors.selected, borderColor: colors.selected },
   statusPressed: { opacity: 0.8 },
-  statusText: { fontSize: fs(15), fontWeight: '800', color: colors.text },
+  statusText: { alignSelf: 'stretch', textAlign: 'center', fontSize: fs(15), fontWeight: '800', color: colors.text },
   statusTextNext: { color: colors.onSelected },
   statusTextDone: { color: colors.selected },
   statusTime: { fontSize: fs(12), fontWeight: '700', color: colors.muted },
-  step: { flex: 1, gap: sp(6) },
-  bar: { height: 8, borderRadius: rad(4), backgroundColor: colors.info },
-  barDone: { backgroundColor: colors.selected, opacity: 0.55 },
-  barNext: { backgroundColor: colors.selected },
-  stepText: { fontSize: fs(13), fontWeight: '800', color: colors.text },
-  stepNext: { color: colors.selected, fontWeight: '800' },
-  stepLater: { color: colors.muted, fontWeight: '700' },
   done: { fontSize: type.body, fontWeight: '800', color: colors.ok, minHeight: touch.min, textAlignVertical: 'center' },
   card: { backgroundColor: colors.card, borderRadius: radius.card, padding: sp(14), gap: sp(4), borderWidth: bw(1), borderColor: colors.line },
   label: { fontSize: fs(15), fontWeight: '800', color: colors.muted },

@@ -84,7 +84,7 @@ export function EstimatesPanel({ set, taxPercent, locked, onChange, now }: { set
           </View>
         );
       })}
-      {waiting && !locked ? <Text style={styles.meta} testID="estimates-waiting">Tap Show the customer to let them choose and sign. Create invoice picks the open one.</Text> : null}
+      {waiting && !locked ? <Text style={styles.meta} testID="estimates-waiting">Tap Present to let them choose and sign. Create invoice picks the open one.</Text> : null}
     </View>
   );
 }

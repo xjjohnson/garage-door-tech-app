@@ -323,7 +323,7 @@ describe('Ticket screen', () => {
     await renderApp('/job/j1');
     await settle();
     await fireEvent.press(screen.getByTestId('job-tab-work'));
-    expect(screen.getByTestId('job-open-ticket')).toHaveTextContent(/Services and materials/);
+    expect(screen.getByTestId('job-open-ticket')).toHaveTextContent(/Nothing on it yet/);
     await fireEvent.press(screen.getByTestId('job-open-ticket'));
     await settle();
 

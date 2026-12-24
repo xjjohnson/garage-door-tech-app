@@ -164,7 +164,7 @@ describe('Price book screen', () => {
     expect(screen.getByTestId('price-book-item-3')).toHaveTextContent(/Liftmaster.*\$350/);
     await fireEvent.press(screen.getByTestId('price-book-cat-Genie Operators'));
     await settle();
-    expect(screen.getByTestId('price-book-item-1')).toHaveTextContent(/Genie 2028.*Material.*DC motor.*\$450/);
+    expect(screen.getByTestId('price-book-item-1')).toHaveTextContent(/Genie 2028.*\$450.*Material.*DC motor/);
     await fireEvent.press(screen.getByTestId('price-book-star-1'));
     await settle();
     await fireEvent.press(screen.getByTestId('price-book-up'));
