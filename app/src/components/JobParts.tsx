@@ -1,19 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './AppText';
 import { Pill } from './Buttons';
 import { ChipRow } from './controls';
 import { KeyboardBackdrop } from './KeyboardBackdrop';
 import { needsSerial } from '../lib/odooSerials';
-import { createProduct, searchProducts, StockProduct } from '../lib/odooStock';
+import { createProduct, readProducts, searchProducts, StockProduct } from '../lib/odooStock';
+import { itemPhoto, PriceBook } from '../lib/priceBook';
 import { findByCode, openPurchases, StockItem } from '../lib/stock';
 import { boughtParts, ticketParts, unaccountedParts } from '../lib/ticket';
 import { useJobs } from '../lib/useJobs';
 import { useOdoo } from '../lib/useOdoo';
+import { usePriceBook } from '../lib/usePriceBook';
 import { useStock } from '../lib/useStock';
 import { useTruckSync } from '../lib/useTruckSync';
+import { PriceBookScreen } from '../screens/PriceBookScreen';
 import { colors, radius, touch, type, bw, fs, rad, sp } from '../theme';
 import { BarcodeScanner } from './BarcodeScanner';
+import { ProductPhoto, usePhoto } from './ProductPhoto';
 import { makeStyles } from '../lib/makeStyles';
 
 /**
@@ -30,7 +34,7 @@ export function JobParts({ jobId }: { jobId: string }) {
   const { jobs, setTicket } = useJobs();
   const [scanning, setScanning] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [ordering, setOrdering] = useState<string | false>(false);
+  const [ordering, setOrdering] = useState<{ part?: WantedPart; q?: string } | false>(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useTruckSync();
@@ -56,6 +60,26 @@ export function JobParts({ jobId }: { jobId: string }) {
   // Once the work is done the "order it before Create invoice" prompt no longer applies.
   const missing = job?.steps?.workDoneAt ? [] : unaccountedParts(job?.ticket, items, jobId, purchases).filter((p) => p.why === 'not-on-truck');
   const bought = boughtParts(job?.ticket);
+  // What this job needs, to order without looking it up: the ticket's parts and any taken by hand, less what was bought or is already on order.
+  const wanted = useMemo(() => {
+    const out = new Map<number, WantedPart>();
+    const add = (id: number | undefined, name: string, qty: number) => {
+      if (id) out.set(id, { id, name, qty: (out.get(id)?.qty ?? 0) + qty });
+    };
+    for (const l of job?.ticket?.lines ?? []) if (l.kind === 'material' && !job?.ticket?.bought?.includes(l.id)) add(l.productId, l.name, l.qty);
+    for (const u of mine) {
+      const id = items.find((i) => i.id === u.itemId)?.odooId;
+      if (id && !out.has(id)) add(id, u.name, u.qty);
+    }
+    for (const po of waiting) for (const l of po.lines) out.delete(items.find((i) => i.id === l.itemId)?.odooId ?? 0);
+    return [...out.values()];
+  }, [job?.ticket, mine, waiting, items]);
+  const order = (o: { part?: WantedPart; q?: string }) => (client ? setOrdering(o) : setNote('Sign in to Odoo (Team) to order a part for this job.'));
+  const orderLine = (lineId: string, name: string) => {
+    const id = job?.ticket?.lines.find((l) => l.id === lineId)?.productId;
+    const part = wanted.find((w) => w.id === id);
+    order(part ? { part } : { q: name });
+  };
   const markBought = (lineId: string, on: boolean) => setTicket(jobId, (t) => ({ ...t, bought: on ? [...(t.bought ?? []), lineId] : (t.bought ?? []).filter((x) => x !== lineId) }));
 
   const run = async (key: string, fn: () => Promise<string>) => {
@@ -99,7 +123,7 @@ export function JobParts({ jobId }: { jobId: string }) {
           </Text>
           <Text style={styles.note}>On the ticket, but not on the truck.</Text>
           <View style={styles.pills}>
-            <Pill label="Order it" onPress={() => (client ? setOrdering(p.name) : setNote('Sign in to Odoo (Team) to order a part for this job.'))} testID={`job-part-missing-order-${p.lineId}`} />
+            <Pill label="Order it" onPress={() => orderLine(p.lineId, p.name)} testID={`job-part-missing-order-${p.lineId}`} />
             <Pill label="Bought it for this job" onPress={() => markBought(p.lineId, true)} testID={`job-part-missing-bought-${p.lineId}`} />
           </View>
         </View>
@@ -174,7 +198,7 @@ export function JobParts({ jobId }: { jobId: string }) {
       <View style={styles.pills}>
         <Pill label="Scan it" onPress={() => setScanning(true)} testID="job-parts-scan" />
         <Pill label="Pick from truck" onPress={() => setPicking(true)} testID="job-parts-pick" />
-        <Pill label="Order a part" onPress={() => (client ? setOrdering('') : setNote('Sign in to Odoo (Team) to order a part for this job.'))} testID="job-parts-order" />
+        <Pill label="Order a part" onPress={() => order(wanted.length === 1 ? { part: wanted[0] } : {})} testID="job-parts-order" />
       </View>
       <BarcodeScanner
         visible={scanning}
@@ -207,11 +231,14 @@ export function JobParts({ jobId }: { jobId: string }) {
           <BarcodeScanner visible={scanSerial} title="Scan the serial number" onCode={(code) => { setScanSerial(false); setSerial(code.trim()); }} onClose={() => setScanSerial(false)} />
         </View>
       ) : null}
-      <TruckPicker visible={picking} items={items} onPick={(i) => { setPicking(false); take(i); }} onClose={() => setPicking(false)} />
+      {picking ? <TruckPicker items={items} onPick={(i) => { setPicking(false); take(i); }} onClose={() => setPicking(false)} /> : null}
       {ordering !== false && client ? (
         <OrderSheet
-          initial={ordering}
+          initial={ordering.q}
+          part={ordering.part}
+          wanted={wanted}
           vendors={suppliers.filter((x) => x.odooId).map((x) => x.name).sort((a, b) => a.localeCompare(b))}
+          read={async (id) => (await readProducts(client, [id]))[0]}
           search={(q) => searchProducts(client, q)}
           make={async (name) => ({ id: await createProduct(client, { name }), name, code: '', barcode: '', costCents: 0 })}
           onClose={() => setOrdering(false)}
@@ -228,6 +255,13 @@ export function JobParts({ jobId }: { jobId: string }) {
   );
 }
 
+/** A part on the job that can be ordered: its Odoo product and how many. */
+interface WantedPart {
+  id: number;
+  name: string;
+  qty: number;
+}
+
 interface PartOrder {
   product: StockProduct;
   qty: number;
@@ -235,18 +269,24 @@ interface PartOrder {
   pickup: boolean;
 }
 
-/** Finds the part in Odoo (or makes it), then how many and who from. The last tap only makes a draft for the buyer; parts are always picked up. */
-function OrderSheet({ initial = '', vendors = [], search, make, onSend, onClose }: { initial?: string; vendors?: string[]; search: (q: string) => Promise<StockProduct[]>; make: (name: string) => Promise<StockProduct>; onSend: (o: PartOrder) => void; onClose: () => void }) {
+/** Opens on the job's own part when it is known. Otherwise picks one: from the job, the price book, all of Odoo, or makes it. Then how many and who from. The last tap only makes a draft for the buyer; parts are always picked up. */
+function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, search, make, onSend, onClose }: { initial?: string; part?: WantedPart; wanted?: WantedPart[]; vendors?: string[]; read: (id: number) => Promise<StockProduct | undefined>; search: (q: string) => Promise<StockProduct[]>; make: (name: string) => Promise<StockProduct>; onSend: (o: PartOrder) => void; onClose: () => void }) {
   const styles = useStyles();
+  // What the price book was last searched for, kept for "Different part".
   const [q, setQ] = useState(initial);
-  const [found, setFound] = useState<StockProduct[] | null>(null);
+  // Matches from all of Odoo, for the words they were looked up with.
+  const [found, setFound] = useState<{ q: string; list: StockProduct[] } | null>(null);
   const [looking, setLooking] = useState(false);
+  // Reading the job's own part from Odoo: the price book stays out of the way until that's done.
+  const [opening, setOpening] = useState(!!part);
   const [err, setErr] = useState<string | null>(null);
   const [product, setProduct] = useState<StockProduct | null>(null);
   const [qty, setQty] = useState(1);
   const [supplier, setSupplier] = useState('');
+  const { book } = usePriceBook();
 
   const look = async (fn: () => Promise<void>) => {
+    if (looking) return;
     setLooking(true);
     setErr(null);
     try {
@@ -257,55 +297,94 @@ function OrderSheet({ initial = '', vendors = [], search, make, onSend, onClose 
       setLooking(false);
     }
   };
-  const choose = (p: StockProduct) => {
+  const choose = (p: StockProduct, n = 1) => {
     setProduct(p);
+    setQty(Math.max(1, Math.ceil(n)));
     setSupplier(p.vendor?.name ?? '');
   };
+
+  const pick = (i: { id: number; name: string; qty?: number }) =>
+    look(async () => {
+      const p = await read(i.id);
+      if (!p) throw new Error(`${i.name} isn't in Odoo any more. Pick another part.`);
+      choose(p, i.qty);
+    });
+  useEffect(() => {
+    if (part) pick(part).finally(() => setOpening(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardBackdrop style={styles.backdrop}>
-        <View style={styles.sheet} testID="job-order-sheet">
+        <View style={[styles.sheet, !product && !opening && styles.tall]} testID="job-order-sheet">
           <View style={styles.titleRow}>
-            <Text style={styles.title}>{product ? 'Order it' : 'Which part?'}</Text>
+            <Text style={styles.title}>{product ? 'Order it' : 'Order a part'}</Text>
             <Pressable onPress={onClose} style={styles.undo} accessibilityRole="button" testID="job-order-close">
               <Text style={styles.undoText}>Close</Text>
             </Pressable>
           </View>
+          {err ? <Text style={styles.error} testID="job-order-error">{err}</Text> : null}
           <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
-            {!product ? (
+            {opening ? (
+              <Text style={styles.body}>{`Getting ${part?.name} from Odoo…`}</Text>
+            ) : !product ? (
               <>
-                <TextInput
-                  value={q}
-                  onChangeText={setQ}
-                  onSubmitEditing={() => q.trim() && look(async () => setFound(await search(q)))}
-                  placeholder="Name, part number or barcode"
-                  placeholderTextColor={colors.muted}
-                  accessibilityLabel="Search Odoo products"
-                  returnKeyType="search"
-                  testID="job-order-search"
-                  style={styles.input}
-                />
-                <Button label={looking ? 'Looking…' : 'Search Odoo'} onPress={() => !looking && q.trim() && look(async () => setFound(await search(q)))} testID="job-order-go" />
-                {found?.map((p) => (
-                  <Pressable key={p.id} onPress={() => choose(p)} accessibilityRole="button" testID={`job-order-pick-${p.id}`} style={({ pressed }) => [styles.pick, pressed && styles.pressed]}>
-                    <View style={styles.grow}>
-                      {p.variant && p.baseName ? <Text style={styles.note}>{p.baseName}</Text> : null}
-                      <Text style={styles.body}>{p.variant ?? p.name}</Text>
-                    </View>
-                    {p.code ? <Text style={styles.note}>{p.code}</Text> : null}
-                  </Pressable>
-                ))}
-                {found && found.length === 0 ? (
+                {looking ? <Text style={styles.note}>Asking Odoo…</Text> : null}
+                {wanted.length > 0 ? (
                   <>
-                    <Text style={styles.body}>No product in Odoo matches.</Text>
-                    <Button label={looking ? 'Making…' : `Make "${q.trim()}" in Odoo`} onPress={() => !looking && look(async () => choose(await make(q.trim())))} testID="job-order-make" />
+                    <Text style={styles.label}>On this job</Text>
+                    {wanted.map((w) => (
+                      <Pressable key={w.id} onPress={() => pick(w)} accessibilityRole="button" testID={`job-order-wanted-${w.id}`} style={({ pressed }) => [styles.pick, pressed && styles.pressed]}>
+                        <PartPhoto book={book} id={w.id} />
+                        <Text style={[styles.body, styles.grow]}>{`${w.qty} x ${w.name}`}</Text>
+                      </Pressable>
+                    ))}
+                    <Text style={styles.label}>Something else</Text>
                   </>
                 ) : null}
+                <PriceBookScreen
+                  kind="material"
+                  pick={{
+                    label: 'Order',
+                    initialQuery: q,
+                    onPick: (i) => pick({ id: i.id, name: i.name }),
+                    below: (words) => {
+                      const list = found?.q === words ? found.list : null;
+                      return (
+                        <View style={styles.list}>
+                          <Text style={styles.note}>Not here? Odoo may have parts you don't sell.</Text>
+                          <Button label={looking ? 'Looking…' : 'Search all of Odoo'} onPress={() => look(async () => { setQ(words); setFound({ q: words, list: await search(words) }); })} testID="job-order-go" />
+                          {list?.map((p) => (
+                            <Pressable key={p.id} onPress={() => choose(p)} accessibilityRole="button" testID={`job-order-pick-${p.id}`} style={({ pressed }) => [styles.pick, pressed && styles.pressed]}>
+                              <View style={styles.grow}>
+                                {p.variant && p.baseName ? <Text style={styles.note}>{p.baseName}</Text> : null}
+                                <Text style={styles.body}>{p.variant ?? p.name}</Text>
+                              </View>
+                              {p.code ? <Text style={styles.note}>{p.code}</Text> : null}
+                            </Pressable>
+                          ))}
+                          {list && list.length === 0 ? (
+                            <>
+                              <Text style={styles.body}>No product in Odoo matches.</Text>
+                              <Button label={looking ? 'Making…' : `Make "${words}" in Odoo`} onPress={() => look(async () => choose(await make(words)))} testID="job-order-make" />
+                            </>
+                          ) : null}
+                        </View>
+                      );
+                    },
+                  }}
+                />
               </>
             ) : (
               <>
-                <Text style={styles.body}>{product.name}</Text>
+                <View style={styles.line}>
+                  <PartPhoto book={book} id={product.id} />
+                  <View style={styles.grow}>
+                    <Text style={styles.body}>{product.name}</Text>
+                    {product.code ? <Text style={styles.note}>{product.code}</Text> : null}
+                  </View>
+                </View>
                 <View style={styles.line}>
                   <Button label="−" onPress={() => setQty((n) => Math.max(1, n - 1))} testID="job-order-minus" />
                   <Text style={[styles.count, styles.qty]} testID="job-order-qty">
@@ -314,8 +393,8 @@ function OrderSheet({ initial = '', vendors = [], search, make, onSend, onClose 
                   <Button label="+" onPress={() => setQty((n) => n + 1)} testID="job-order-plus" />
                 </View>
                 {vendors.length > 0 ? <ChipRow options={vendors.map((v) => ({ label: v, value: v }))} value={supplier} onChange={setSupplier} scroll testID="job-order-vendors" /> : null}
-                <TextInput value={supplier} onChangeText={setSupplier} placeholder="Vendor (pick one above or type)" placeholderTextColor={colors.muted} accessibilityLabel="Supplier" testID="job-order-supplier" style={styles.input} />
-                <Text style={styles.note}>Makes a draft purchase order in Odoo for this job. The buyer reviews it and sends it to {supplier.trim() || 'the supplier'}. You pick it up when the warehouse has it.</Text>
+                <TextInput value={supplier} onChangeText={setSupplier} placeholder={vendors.length > 0 ? 'Vendor (pick one above or type)' : 'Who to order it from'} placeholderTextColor={colors.muted} accessibilityLabel="Supplier" testID="job-order-supplier" style={styles.input} />
+                <Text style={styles.note}>Makes a draft purchase order in Odoo for this job. The buyer reviews it and sends it to {supplier.trim() || 'the vendor'}. You pick it up when the warehouse has it.</Text>
                 <Pressable
                   onPress={() => supplier.trim() && onSend({ product, qty, supplier: supplier.trim(), pickup: true })}
                   accessibilityRole="button"
@@ -323,12 +402,11 @@ function OrderSheet({ initial = '', vendors = [], search, make, onSend, onClose 
                   testID="job-order-send"
                   style={({ pressed }) => [styles.button, styles.primary, !supplier.trim() && styles.disabled, pressed && styles.pressed]}
                 >
-                  {({ pressed }) => <Text style={[styles.buttonText, !pressed && styles.primaryText]}>{supplier.trim() ? 'Order it for the buyer to review' : 'Add the supplier first'}</Text>}
+                  {({ pressed }) => <Text style={[styles.buttonText, !pressed && styles.primaryText]}>{supplier.trim() ? 'Order it for the buyer to review' : 'Add the vendor first'}</Text>}
                 </Pressable>
                 <Button label="Different part" onPress={() => setProduct(null)} testID="job-order-back" />
               </>
             )}
-            {err ? <Text style={styles.error}>{err}</Text> : null}
           </ScrollView>
         </View>
       </KeyboardBackdrop>
@@ -336,10 +414,18 @@ function OrderSheet({ initial = '', vendors = [], search, make, onSend, onClose 
   );
 }
 
-function TruckPicker({ visible, items, onPick, onClose }: { visible: boolean; items: StockItem[]; onPick: (i: StockItem) => void; onClose: () => void }) {
+/** A part's photo from the price book, or nothing when it has none. */
+function PartPhoto({ book, id }: { book: PriceBook; id?: number }) {
+  const styles = useStyles();
+  const item = id ? book.items.find((i) => i.id === id) : undefined;
+  const uri = usePhoto(book.source, item ? [itemPhoto(item)] : []);
+  return uri ? <ProductPhoto uri={uri} style={styles.photo} /> : null;
+}
+
+function TruckPicker({ items, onPick, onClose }: { items: StockItem[]; onPick: (i: StockItem) => void; onClose: () => void }) {
   const styles = useStyles();
   const [q, setQ] = useState('');
-  if (!visible) return null;
+  const { book } = usePriceBook();
   const k = q.trim().toLowerCase();
   const list = items.filter((i) => !k || i.name.toLowerCase().includes(k) || i.sku.toLowerCase().includes(k)).sort((a, b) => a.name.localeCompare(b.name));
   return (
@@ -347,7 +433,7 @@ function TruckPicker({ visible, items, onPick, onClose }: { visible: boolean; it
       <KeyboardBackdrop style={styles.backdrop}>
         <View style={styles.sheet} testID="truck-picker">
           <View style={styles.titleRow}>
-            <Text style={styles.title}>Which part?</Text>
+            <Text style={styles.title}>Pick from truck</Text>
             <Pressable onPress={onClose} style={styles.undo} accessibilityRole="button" testID="truck-picker-close">
               <Text style={styles.undoText}>Close</Text>
             </Pressable>
@@ -357,8 +443,11 @@ function TruckPicker({ visible, items, onPick, onClose }: { visible: boolean; it
             {list.length === 0 ? <Text style={styles.body}>{items.length === 0 ? 'Nothing in Truck stock yet.' : 'No match.'}</Text> : null}
             {list.map((i) => (
               <Pressable key={i.id} onPress={() => onPick(i)} accessibilityRole="button" testID={`truck-pick-${i.id}`} style={({ pressed }) => [styles.pick, pressed && styles.pressed]}>
-                <Text style={[styles.body, styles.grow]}>{i.name}</Text>
-                <Text style={styles.count}>{i.onHand}</Text>
+                <PartPhoto book={book} id={i.odooId} />
+                <View style={styles.grow}>
+                  <Text style={styles.body}>{i.name}</Text>
+                  <Text style={styles.note}>{[`${i.onHand} on truck`, i.sku].filter(Boolean).join(' · ')}</Text>
+                </View>
               </Pressable>
             ))}
           </ScrollView>
@@ -393,11 +482,13 @@ const useStyles = makeStyles(() => ({
   pressed: { backgroundColor: colors.info },
   backdrop: { flex: 1, backgroundColor: colors.backdrop, justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: sp(16), gap: sp(10), maxHeight: '85%' },
+  tall: { height: '94%', maxHeight: '94%' },
+  photo: { width: 72, height: 60, borderRadius: rad(8) },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: type.value, fontWeight: '800', color: colors.text },
   input: { minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, paddingHorizontal: sp(14), fontSize: type.body, fontWeight: '700', color: colors.text },
   list: { gap: sp(8), paddingBottom: sp(8) },
-  pick: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: sp(8), paddingHorizontal: sp(12), borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border },
+  pick: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: sp(8), paddingHorizontal: sp(12), paddingVertical: sp(8), borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border },
   count: { fontSize: type.value, fontWeight: '800', color: colors.text },
   qty: { minWidth: 48, textAlign: 'center' },
   waiting: { gap: sp(6), borderWidth: bw(1.5), borderColor: colors.border, borderRadius: rad(14), padding: sp(10) },

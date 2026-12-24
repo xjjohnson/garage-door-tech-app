@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { DEFAULT_MATCH_FORM } from '../lib/forms';
+import { createJob, Job, JOBS_STORAGE_KEY } from '../lib/jobs';
 import { Fetch } from '../lib/odoo';
 import {
   categoryLevel,
@@ -43,6 +45,7 @@ function fakeOdoo({ sales = true } = {}) {
     }
     if (model === 'res.users') return [{ id: 2, name: 'Justin', partner_id: [90, 'Justin'] }];
     if (model === 'product.product' && method === 'search_read') return PRODUCTS;
+    if (model === 'product.product' && method === 'read') return PRODUCTS.filter((p) => (args[0] as number[]).includes(p.id as number)).map((p) => ({ ...p, display_name: p.name, product_tmpl_id: [p.id, p.name] }));
     if (model === 'sale.order.line' && method === 'search_read') return SOLD;
     if (model === 'res.company' && method === 'search_read') return [{ id: 1, account_sale_tax_id: [7, 'Sales tax 8.25%'] }];
     if (model === 'account.tax' && method === 'read') return [{ id: 7, amount: 8.25, amount_type: 'percent' }];
@@ -131,8 +134,9 @@ describe('Price book screen', () => {
   };
   afterEach(() => jest.restoreAllMocks());
 
-  async function signIn(o: ReturnType<typeof fakeOdoo>) {
+  async function signIn(o: ReturnType<typeof fakeOdoo>, jobs?: Job[]) {
     await AsyncStorage.clear();
+    if (jobs) await AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify(jobs));
     jest.spyOn(globalThis, 'fetch').mockImplementation(((url: string, init: Parameters<Fetch>[1]) => o.fetchFn(url, init)) as unknown as typeof fetch);
     await renderApp('/team');
     await settle();
@@ -184,6 +188,47 @@ describe('Price book screen', () => {
     await settle();
     expect(screen.getByTestId('price-book-item-4')).toHaveTextContent(/\$1,299\.99/);
     expect(screen.queryByTestId('price-book-item-1')).toBeNull();
+  });
+
+  describe('ordering a part for a job', () => {
+    const open = async (lines: { id: number; name: string; qty: number }[]) => {
+      const job = createJob({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: 'Josh', address: '12 Oak St', phone: '', notes: '' }, { title: '' }, 1000, 'j1');
+      job.ticket = { lines: lines.map((l) => ({ id: `l${l.id}`, name: l.name, qty: l.qty, unitCents: 100, kind: 'material' as const, productId: l.id })) };
+      await signIn(fakeOdoo(), [job]);
+      await act(async () => router.navigate('/job/j1'));
+      await settle(15);
+      await fireEvent.press(screen.getByTestId('job-tab-work'));
+      await settle();
+    };
+    const tap = async (id: string) => {
+      await fireEvent.press(screen.getByTestId(id));
+      await settle();
+    };
+
+    it("opens with the job's only part already selected, and the price book for a different one", async () => {
+      await open([{ id: 6, name: 'Nylon roller', qty: 3 }]);
+      await tap('job-parts-order');
+      expect(screen.getByTestId('job-order-sheet')).toHaveTextContent(/Order it.*Nylon roller 4" stem.*ROL4/);
+      expect(screen.getByTestId('job-order-qty')).toHaveTextContent('3');
+      expect(screen.queryByTestId('price-book')).toBeNull();
+      await tap('job-order-back');
+      await fireEvent.changeText(screen.getByTestId('price-book-search'), 'genie 2028');
+      await settle();
+      await tap('price-book-choose-1');
+      expect(screen.getByTestId('job-order-sheet')).toHaveTextContent(/Order it.*Genie 2028/);
+      expect(screen.getByTestId('job-order-qty')).toHaveTextContent('1');
+    });
+
+    it('selects the part whose own Order it was tapped, and lists the job parts when there are several', async () => {
+      await open([{ id: 6, name: 'Nylon roller', qty: 3 }, { id: 3, name: 'Liftmaster 2220L', qty: 2 }]);
+      await tap('job-part-missing-order-l3');
+      expect(screen.getByTestId('job-order-sheet')).toHaveTextContent(/Order it.*Liftmaster 2220L/);
+      expect(screen.getByTestId('job-order-qty')).toHaveTextContent('2');
+      await tap('job-order-close');
+      await tap('job-parts-order');
+      await tap('job-order-wanted-6');
+      expect(screen.getByTestId('job-order-qty')).toHaveTextContent('3');
+    });
   });
 
   it('shows the saved copy with no Odoo sign-in', async () => {
