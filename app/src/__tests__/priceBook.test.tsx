@@ -226,7 +226,13 @@ describe('Price book screen', () => {
       expect(screen.getByTestId('job-order-qty')).toHaveTextContent('2');
       await tap('job-order-close');
       await tap('job-parts-order');
-      await tap('job-order-wanted-6');
+      // The price book is folded away under Something else.
+      expect(screen.queryByTestId('price-book')).toBeNull();
+      await tap('job-order-other');
+      expect(screen.getByTestId('price-book')).toBeTruthy();
+      await tap('job-order-other');
+      expect(screen.queryByTestId('price-book')).toBeNull();
+      await tap('job-order-wanted-go-6');
       expect(screen.getByTestId('job-order-qty')).toHaveTextContent('3');
     });
   });
