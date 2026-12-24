@@ -277,6 +277,8 @@ function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, searc
   // Matches from all of Odoo, for the words they were looked up with.
   const [found, setFound] = useState<{ q: string; list: StockProduct[] } | null>(null);
   const [looking, setLooking] = useState(false);
+  // The price book stays folded away while the job has parts of its own to order.
+  const [other, setOther] = useState(wanted.length === 0 || !!initial);
   // Reading the job's own part from Odoo: the price book stays out of the way until that's done.
   const [opening, setOpening] = useState(!!part);
   const [err, setErr] = useState<string | null>(null);
@@ -317,7 +319,7 @@ function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, searc
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardBackdrop style={styles.backdrop}>
-        <View style={[styles.sheet, !product && !opening && styles.tall]} testID="job-order-sheet">
+        <View style={[styles.sheet, !product && !opening && other && styles.tall]} testID="job-order-sheet">
           <View style={styles.titleRow}>
             <Text style={styles.title}>{product ? 'Order it' : 'Order a part'}</Text>
             <Pressable onPress={onClose} style={styles.undo} accessibilityRole="button" testID="job-order-close">
@@ -338,12 +340,16 @@ function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, searc
                       <Pressable key={w.id} onPress={() => pick(w)} accessibilityRole="button" testID={`job-order-wanted-${w.id}`} style={({ pressed }) => [styles.pick, pressed && styles.pressed]}>
                         <PartPhoto book={book} id={w.id} />
                         <Text style={[styles.body, styles.grow]}>{`${w.qty} x ${w.name}`}</Text>
+                        <Pill label="Order" onPress={() => pick(w)} testID={`job-order-wanted-go-${w.id}`} />
                       </Pressable>
                     ))}
-                    <Text style={styles.label}>Something else</Text>
+                    <Pressable onPress={() => setOther((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: other }} testID="job-order-other" style={({ pressed }) => [styles.fold, pressed && styles.pressed]}>
+                      <Text style={[styles.label, styles.grow]}>Something else</Text>
+                      <Text style={styles.label}>{other ? '▴' : '▾'}</Text>
+                    </Pressable>
                   </>
                 ) : null}
-                <PriceBookScreen
+                {other ? <PriceBookScreen
                   kind="material"
                   pick={{
                     label: 'Order',
@@ -374,7 +380,7 @@ function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, searc
                       );
                     },
                   }}
-                />
+                /> : null}
               </>
             ) : (
               <>
@@ -404,7 +410,7 @@ function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, searc
                 >
                   {({ pressed }) => <Text style={[styles.buttonText, !pressed && styles.primaryText]}>{supplier.trim() ? 'Order it for the buyer to review' : 'Add the vendor first'}</Text>}
                 </Pressable>
-                <Button label="Different part" onPress={() => setProduct(null)} testID="job-order-back" />
+                <Button label="Different part" onPress={() => { setProduct(null); setOther(true); }} testID="job-order-back" />
               </>
             )}
           </ScrollView>
@@ -482,6 +488,7 @@ const useStyles = makeStyles(() => ({
   pressed: { backgroundColor: colors.info },
   backdrop: { flex: 1, backgroundColor: colors.backdrop, justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: sp(16), gap: sp(10), maxHeight: '85%' },
+  fold: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: sp(8), paddingRight: sp(12) },
   tall: { height: '94%', maxHeight: '94%' },
   photo: { width: 72, height: 60, borderRadius: rad(8) },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
