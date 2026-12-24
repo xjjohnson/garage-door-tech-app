@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useTech } from '../lib/useDepartments';
+import { useCanMoveVisits, useTech } from '../lib/useDepartments';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Modal, Pressable, View } from 'react-native';
 import { Text } from '../components/AppText';
@@ -95,6 +95,7 @@ export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id
   const { invoices, business } = useInvoices();
   const { appointments } = useSchedule();
   const tech = useTech();
+  const canMove = useCanMoveVisits();
   const [, tick] = useState(0);
   // Which text the minutes picker is for: the On my way button, or an ETA update.
   const [etaPick, setEtaPick] = useState<false | 'omw' | 'eta'>(false);
@@ -159,9 +160,10 @@ export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id
     if (job.status !== 'done') setStatus(job.id, 'done');
   };
 
-  const canBook = !(tech && visit);
+  const canBook = !visit || canMove;
+  const toVisit = () => router.push({ pathname: '/schedule', params: { job: job.id, back: '1' } });
   const visitCard = (
-    <Pressable disabled={!canBook} onPress={() => router.push({ pathname: '/schedule', params: { job: job.id } })} accessibilityRole="button" testID="job-visit" style={({ pressed }) => [styles.card, styles.flush, pressed && styles.pressed]}>
+    <Pressable disabled={!canBook} onPress={toVisit} accessibilityRole="button" testID="job-visit" style={({ pressed }) => [styles.card, styles.flush, pressed && styles.pressed]}>
       {visit?.windowMinutes ? <Text style={styles.band}>Arrive {windowLabel(visit)}</Text> : null}
       <View style={[styles.between, styles.pad]}>
         <View style={styles.grow}>
@@ -246,7 +248,7 @@ export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id
         <>
 
       {visitCard}
-      {layouts.jobDetail === 'assign' && !tech ? <Action label="Reassign or reschedule" onPress={() => router.push({ pathname: '/schedule', params: { job: job.id } })} testID="job-reassign" /> : null}
+      {layouts.jobDetail === 'assign' && !tech ? <Action label="Reassign or reschedule" onPress={toVisit} testID="job-reassign" /> : null}
       <View style={[styles.card, styles.pad]} testID="job-customer">
         <Text style={styles.name}>{jobName(job)}</Text>
         {tel || canText ? (
@@ -367,7 +369,7 @@ export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id
       <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
         <Pressable style={styles.backdrop} onPress={() => setMenu(false)} accessibilityLabel="Close" testID="job-menu-close">
           <View style={styles.sheet} testID="job-menu">
-            {canBook ? <Action label={visit ? 'Change the visit' : 'Book a time'} onPress={() => { setMenu(false); router.push({ pathname: '/schedule', params: { job: job.id } }); }} testID="job-menu-visit" /> : null}
+            {canBook ? <Action label={visit ? 'Change the visit' : 'Book a time'} onPress={() => { setMenu(false); toVisit(); }} testID="job-menu-visit" /> : null}
             {customer?.odooId ? <Action label="Change the address" onPress={() => { setMenu(false); router.push({ pathname: '/job-address/[id]', params: { id: job.id } }); }} testID="job-menu-address" /> : null}
             <Action label="Photos & files" onPress={() => { setMenu(false); router.push({ pathname: '/photos/[id]', params: { id: job.id } }); }} testID="job-menu-photos" />
             <Action label={job.status === 'done' ? 'Reopen job' : 'Close job'} onPress={() => { setMenu(false); toggleDone(); }} testID="job-menu-done" />

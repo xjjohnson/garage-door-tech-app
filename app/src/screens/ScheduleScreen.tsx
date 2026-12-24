@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { AddressSuggestions } from '../components/AddressSuggestions';
 import { EtaPicker } from '../components/EtaPicker';
 import { KeyboardBackdrop } from '../components/KeyboardBackdrop';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
 import { ChipOption, ChipRow, SectionTitle } from '../components/controls';
@@ -18,7 +18,7 @@ import { phoneLink } from '../lib/jobs';
 import { addDays, Appointment, dayLabel, formatTime, freeGaps, mapsLink, onDay, onMyWayText, overlaps, reminderText, slotsFor, startOfDay, upcoming, windowLabel } from '../lib/schedule';
 import { useFsmTemplates } from '../lib/useFsmTemplates';
 import { useCustomers } from '../lib/useCustomers';
-import { useTech } from '../lib/useDepartments';
+import { useCanMoveVisits, useTech } from '../lib/useDepartments';
 import { useOdoo } from '../lib/useOdoo';
 import type { OdooTask, OdooUser } from '../lib/odoo';
 import { WorkerPicks } from '../components/WorkerPicks';
@@ -59,7 +59,7 @@ export function NextVisits({ now = Date.now }: { now?: () => number }) {
  * Visits by day. Book one with big buttons for the day and time, then on the
  * day: directions, an "on my way" text, call, and mark done.
  */
-export function ScheduleScreen({ now = Date.now, bookFor, forJob }: { now?: () => number; bookFor?: string; forJob?: string }) {
+export function ScheduleScreen({ now = Date.now, bookFor, forJob, goBack }: { now?: () => number; bookFor?: string; forJob?: string; /** Go back to the job once its visit is saved or left alone. */ goBack?: boolean }) {
   const styles = useStyles();
   const { add, setStatus, update } = useSchedule();
   const appointments = useVisits();
@@ -67,7 +67,13 @@ export function ScheduleScreen({ now = Date.now, bookFor, forJob }: { now?: () =
   /** The visit being moved, when booking for a job that already has one. */
   const [editing, setEditing] = useState<string | null>(null);
   // Moving or cancelling a visit is dispatch's job. A plain tech still sees their visits and can book new ones.
-  const tech = useTech();
+  const canMove = useCanMoveVisits();
+  const openedFor = useRef<string | null>(null);
+  const leave = () => {
+    setBooking(null);
+    setEditing(null);
+    if (goBack && forJob && router.canGoBack()) router.back();
+  };
   const { customers } = useCustomers();
   const { business } = useInvoices();
   const today = startOfDay(now());
@@ -91,9 +97,9 @@ export function ScheduleScreen({ now = Date.now, bookFor, forJob }: { now?: () =
 
   /** Opens the booking sheet on this visit, so its day, time and length can change. */
   const reschedule = (a: Appointment) => {
-    if (tech) return;
+    if (!canMove) return;
     setEditing(a.id);
-    setBooking({ start: a.start, minutes: a.minutes, name: a.name, address: a.address, phone: a.phone || customers.find((c) => c.id === a.customerId)?.phone || '', what: a.what, ...(a.jobId ? { jobId: a.jobId } : {}), ...(a.customerId ? { customerId: a.customerId } : {}) });
+    setBooking({ start: a.start, minutes: a.minutes, windowMinutes: a.windowMinutes ?? 0, name: a.name, address: a.address, phone: a.phone || customers.find((c) => c.id === a.customerId)?.phone || '', what: a.what, ...(a.jobId ? { jobId: a.jobId } : {}), ...(a.customerId ? { customerId: a.customerId } : {}) });
   };
 
   useEffect(() => {
@@ -107,21 +113,22 @@ export function ScheduleScreen({ now = Date.now, bookFor, forJob }: { now?: () =
   }, [bookFor, customers, today]);
 
   useEffect(() => {
-    if (!forJob) return;
+    if (!forJob || openedFor.current === forJob) return;
     const j = jobs.find((x) => x.id === forJob);
     if (!j) return;
     const v = appointments.find((a) => a.jobId === j.id && a.status === 'booked');
-    if (v && tech) return;
+    if (v && !canMove) return;
+    openedFor.current = forJob;
     if (v) {
       setEditing(v.id);
       setDay(startOfDay(v.start));
-      setBooking({ start: v.start, minutes: v.minutes, name: v.name, address: v.address, phone: v.phone, what: v.what, jobId: v.jobId, ...(v.customerId ? { customerId: v.customerId } : {}) });
+      setBooking({ start: v.start, minutes: v.minutes, windowMinutes: v.windowMinutes ?? 0, name: v.name, address: v.address, phone: v.phone, what: v.what, jobId: v.jobId, ...(v.customerId ? { customerId: v.customerId } : {}) });
     } else {
       setBooking(blank(today, { jobId: j.id, name: j.customer, address: j.address, phone: j.phone, what: j.what ?? '', ...(j.customerId ? { customerId: j.customerId } : {}) }));
     }
     // Once, when the job is found; later changes to the schedule mustn't reopen the sheet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forJob, jobsLoaded, tech]);
+  }, [forJob, jobsLoaded, canMove]);
 
   return (
     <View style={styles.stack} testID="schedule">
@@ -139,7 +146,7 @@ export function ScheduleScreen({ now = Date.now, bookFor, forJob }: { now?: () =
             <Text style={styles.gapBook}>+ Book</Text>
           </Pressable>
         ) : (
-          <Visit key={r.a.id} a={r.a} now={now()} business={business} onStatus={(s) => { if (tech && s === 'cancelled') return; setStatus(r.a.id, s); }} canCancel={!tech} onReschedule={tech ? undefined : () => reschedule(r.a)} clash={r.a.status === 'booked' && overlaps(appointments, r.a).length > 0} />
+          <Visit key={r.a.id} a={r.a} now={now()} business={business} onStatus={(s) => { if (!canMove && s === 'cancelled') return; setStatus(r.a.id, s); }} canCancel={canMove} onReschedule={canMove ? () => reschedule(r.a) : undefined} clash={r.a.status === 'booked' && overlaps(appointments, r.a).length > 0} />
         ),
       )}
       <Dock>
@@ -152,18 +159,14 @@ export function ScheduleScreen({ now = Date.now, bookFor, forJob }: { now?: () =
         customers={customers}
         editing={!!editing}
         editingId={editing}
-        onCancel={() => {
-          setBooking(null);
-          setEditing(null);
-        }}
+        onCancel={leave}
         onSave={(a) => {
           if (editing) {
-            if (tech) return;
+            if (!canMove) return;
             update(editing, a);
           } else add(a);
           setDay(startOfDay(a.start));
-          setBooking(null);
-          setEditing(null);
+          leave();
         }}
         appointments={appointments}
       />
