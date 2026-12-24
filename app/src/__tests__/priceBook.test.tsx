@@ -19,6 +19,7 @@ import {
   toggleFavorite,
 } from '../lib/priceBook';
 import { parsePriceSheet, PRICE_SHEET_STORAGE_KEY } from '../lib/prices';
+import { STOCK_STORAGE_KEY } from '../lib/stock';
 import { renderApp } from '../testing/renderApp';
 
 type Row = Record<string, unknown>;
@@ -134,9 +135,10 @@ describe('Price book screen', () => {
   };
   afterEach(() => jest.restoreAllMocks());
 
-  async function signIn(o: ReturnType<typeof fakeOdoo>, jobs?: Job[]) {
+  async function signIn(o: ReturnType<typeof fakeOdoo>, jobs?: Job[], stock?: object) {
     await AsyncStorage.clear();
     if (jobs) await AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify(jobs));
+    if (stock) await AsyncStorage.setItem(STOCK_STORAGE_KEY, JSON.stringify(stock));
     jest.spyOn(globalThis, 'fetch').mockImplementation(((url: string, init: Parameters<Fetch>[1]) => o.fetchFn(url, init)) as unknown as typeof fetch);
     await renderApp('/team');
     await settle();
@@ -191,10 +193,10 @@ describe('Price book screen', () => {
   });
 
   describe('ordering a part for a job', () => {
-    const open = async (lines: { id: number; name: string; qty: number }[]) => {
+    const open = async (lines: { id: number; name: string; qty: number }[], stock?: object) => {
       const job = createJob({ mode: 'match', form: DEFAULT_MATCH_FORM }, { customer: 'Josh', address: '12 Oak St', phone: '', notes: '' }, { title: '' }, 1000, 'j1');
       job.ticket = { lines: lines.map((l) => ({ id: `l${l.id}`, name: l.name, qty: l.qty, unitCents: 100, kind: 'material' as const, productId: l.id })) };
-      await signIn(fakeOdoo(), [job]);
+      await signIn(fakeOdoo(), [job], stock);
       await act(async () => router.navigate('/job/j1'));
       await settle(15);
       await fireEvent.press(screen.getByTestId('job-tab-work'));
@@ -217,6 +219,19 @@ describe('Price book screen', () => {
       await tap('price-book-choose-1');
       expect(screen.getByTestId('job-order-sheet')).toHaveTextContent(/Order it.*Genie 2028/);
       expect(screen.getByTestId('job-order-qty')).toHaveTextContent('1');
+    });
+
+    it('selects only the part the truck is out of, not one the truck still has', async () => {
+      const stock = { suppliers: [], items: [{ id: 'r', odooId: 6, name: 'Nylon roller', onHand: 0 }, { id: 'o', odooId: 3, name: 'Liftmaster 2220L', onHand: 21 }].map((i) => ({ sku: '', category: 'parts', min: 0, par: 0, supplier: '', costCents: 0, updatedAt: 1, ...i })), used: [{ id: 'u1', itemId: 'r', name: 'Nylon roller', qty: 1, jobId: 'j1', at: 1 }, { id: 'u2', itemId: 'o', name: 'Liftmaster 2220L', qty: 1, jobId: 'j1', at: 1 }] };
+      await open([{ id: 6, name: 'Nylon roller', qty: 1 }, { id: 3, name: 'Liftmaster 2220L', qty: 1 }], stock);
+      // Each part shows what the truck has left.
+      expect(screen.getByTestId('job-part-left-u1')).toHaveTextContent('0 left');
+      expect(screen.getByTestId('job-part-left-u2')).toHaveTextContent('21 left');
+      await tap('job-parts-order');
+      expect(screen.getByTestId('job-order-sheet')).toHaveTextContent(/Order it.*Nylon roller 4" stem/);
+      await tap('job-order-back');
+      expect(screen.getByTestId('job-order-wanted-6')).toHaveTextContent(/1 x Nylon roller.*None on truck/);
+      expect(screen.queryByTestId('job-order-wanted-3')).toBeNull();
     });
 
     it('selects the part whose own Order it was tapped, and lists the job parts when there are several', async () => {

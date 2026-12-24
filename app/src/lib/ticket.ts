@@ -280,6 +280,48 @@ export function ticketParts(
     .filter((p) => p.qty > 0);
 }
 
+/** A part on the job the truck can't cover: its Odoo product and how many to order. */
+export interface PartToOrder {
+  id: number;
+  name: string;
+  qty: number;
+}
+
+/**
+ * The job's parts that need ordering: the ticket's materials and any taken by
+ * hand that aren't on the truck, that the truck has too few of, or that the
+ * job used the last of. Parts bought for the job or already on order for it
+ * are left out, and so is anything the truck still has enough of.
+ */
+export function partsToOrder(
+  t: Ticket | undefined,
+  items: { id: string; odooId?: number; onHand: number }[],
+  used: { itemId: string; name: string; qty: number; jobId?: string }[],
+  jobId: string,
+  purchases: { jobId?: string; receivedAt?: number; lines: { itemId: string }[] }[] = [],
+): PartToOrder[] {
+  const taken = new Map<number, PartToOrder>();
+  for (const u of used) {
+    const id = u.jobId === jobId ? items.find((i) => i.id === u.itemId)?.odooId : undefined;
+    if (id) taken.set(id, { id, name: u.name, qty: (taken.get(id)?.qty ?? 0) + u.qty });
+  }
+  const need = new Map<number, PartToOrder>();
+  for (const l of t?.lines ?? []) {
+    if (l.kind !== 'material' || !l.productId || t?.bought?.includes(l.id)) continue;
+    need.set(l.productId, { id: l.productId, name: l.name, qty: (need.get(l.productId)?.qty ?? 0) + l.qty });
+  }
+  for (const [id, u] of taken) if (!need.has(id)) need.set(id, u);
+  return [...need.values()].flatMap((p) => {
+    const item = items.find((i) => i.odooId === p.id);
+    if (!item) return [p];
+    if (onOrder(item.id, purchases, jobId)) return [];
+    // The job used the last one (or the truck never had it): replace what the job takes.
+    if (item.onHand <= 0) return [p];
+    const short = p.qty - (taken.get(p.id)?.qty ?? 0) - item.onHand;
+    return short > 0 ? [{ ...p, qty: short }] : [];
+  });
+}
+
 /** The ticket's customer reference as typed; empty means none (Justin, Nov 13). */
 export const ticketRef = (t: Ticket) => t.ref?.trim() ?? '';
 
