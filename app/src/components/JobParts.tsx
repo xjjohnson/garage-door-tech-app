@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './AppText';
+import { Pill } from './Buttons';
 import { ChipRow } from './controls';
 import { KeyboardBackdrop } from './KeyboardBackdrop';
 import { needsSerial } from '../lib/odooSerials';
@@ -11,7 +12,7 @@ import { useJobs } from '../lib/useJobs';
 import { useOdoo } from '../lib/useOdoo';
 import { useStock } from '../lib/useStock';
 import { useTruckSync } from '../lib/useTruckSync';
-import { colors, touch, type, bw, fs, rad, sp } from '../theme';
+import { colors, radius, touch, type, bw, fs, rad, sp } from '../theme';
 import { BarcodeScanner } from './BarcodeScanner';
 import { makeStyles } from '../lib/makeStyles';
 
@@ -90,16 +91,16 @@ export function JobParts({ jobId }: { jobId: string }) {
 
   return (
     <View style={styles.card} testID="job-parts">
-      <Text style={styles.label}>Parts used</Text>
+      <Text style={styles.label}>Parts off the truck</Text>
       {missing.map((p) => (
         <View key={`m-${p.lineId}`} style={styles.waiting} testID={`job-part-missing-${p.lineId}`}>
           <Text style={styles.body}>
             {p.qty} x {p.name}
           </Text>
-          <Text style={styles.note}>On the ticket but not on the truck. Order it, or say you bought it for this job, before Create invoice.</Text>
-          <View style={styles.row}>
-            <Button label="Order it" onPress={() => (client ? setOrdering(p.name) : setNote('Sign in to Odoo (Team) to order a part for this job.'))} testID={`job-part-missing-order-${p.lineId}`} />
-            <Button label="Bought it" onPress={() => markBought(p.lineId, true)} testID={`job-part-missing-bought-${p.lineId}`} />
+          <Text style={styles.note}>On the ticket, but not on the truck.</Text>
+          <View style={styles.pills}>
+            <Pill label="Order it" onPress={() => (client ? setOrdering(p.name) : setNote('Sign in to Odoo (Team) to order a part for this job.'))} testID={`job-part-missing-order-${p.lineId}`} />
+            <Pill label="Bought it for this job" onPress={() => markBought(p.lineId, true)} testID={`job-part-missing-bought-${p.lineId}`} />
           </View>
         </View>
       ))}
@@ -114,15 +115,12 @@ export function JobParts({ jobId }: { jobId: string }) {
           </Pressable>
         </View>
       ))}
-      {mine.length === 0 && fromTicket.length === 0 && missing.length === 0 && bought.length === 0 ? <Text style={styles.body}>None yet. Materials on the ticket show here and come off the truck stock.</Text> : null}
-      {fromTicket.map((p) => (
-        <View key={`t-${p.itemId}`} style={styles.line} testID={`job-part-ticket-${p.itemId}`}>
-          <Text style={[styles.body, styles.grow]}>
-            {p.qty} x {p.name}
-          </Text>
-          <Text style={styles.note}>On the ticket; off the truck at Create invoice</Text>
-        </View>
-      ))}
+      {mine.length === 0 && fromTicket.length === 0 && missing.length === 0 && bought.length === 0 ? <Text style={styles.note}>No parts used yet.</Text> : null}
+      {fromTicket.length > 0 ? (
+        <Text style={styles.note} testID="job-parts-from-ticket">
+          {fromTicket.reduce((n, p) => n + p.qty, 0) === 1 ? "The ticket's part comes" : `The ticket's ${fromTicket.reduce((n, p) => n + p.qty, 0)} parts come`} off your truck when you create the invoice.
+        </Text>
+      ) : null}
       {mine.map((u) => (
         <View key={u.id} style={styles.line}>
           <Text style={[styles.body, styles.grow]}>
@@ -172,15 +170,12 @@ export function JobParts({ jobId }: { jobId: string }) {
           {note}
         </Text>
       ) : null}
-      <View style={styles.row}>
-        <Button label="Scan a part" onPress={() => setScanning(true)} testID="job-parts-scan" />
-        <Button label="Pick from truck" onPress={() => setPicking(true)} testID="job-parts-pick" />
+      <Text style={styles.note}>Used something that isn't on the ticket?</Text>
+      <View style={styles.pills}>
+        <Pill label="Scan it" onPress={() => setScanning(true)} testID="job-parts-scan" />
+        <Pill label="Pick from truck" onPress={() => setPicking(true)} testID="job-parts-pick" />
+        <Pill label="Order a part" onPress={() => (client ? setOrdering('') : setNote('Sign in to Odoo (Team) to order a part for this job.'))} testID="job-parts-order" />
       </View>
-      <Button
-        label="Part not on the truck"
-        onPress={() => (client ? setOrdering('') : setNote('Sign in to Odoo (Team) to order a part for this job.'))}
-        testID="job-parts-order"
-      />
       <BarcodeScanner
         visible={scanning}
         title="Scan a part used"
@@ -188,7 +183,7 @@ export function JobParts({ jobId }: { jobId: string }) {
           setScanning(false);
           const item = findByCode(items, code);
           if (item) take(item);
-          else setNote(`Nothing on the truck has the code ${code}. Tap "Part not on the truck" to order it.`);
+          else setNote(`Nothing on the truck has the code ${code}. Tap "Order a part" to get it.`);
         }}
         onClose={() => setScanning(false)}
       />
@@ -383,7 +378,8 @@ function Button({ label, onPress, testID }: { label: string; onPress: () => void
 }
 
 const useStyles = makeStyles(() => ({
-  card: { backgroundColor: colors.card, borderRadius: rad(12), padding: sp(12), gap: sp(8) },
+  card: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: bw(1), borderColor: colors.line, padding: sp(14), gap: sp(8) },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: sp(8) },
   label: { fontSize: fs(15), fontWeight: '800', color: colors.muted },
   body: { fontSize: type.body, fontWeight: '700', color: colors.text },
   note: { fontSize: fs(16), fontWeight: '700', color: colors.muted },

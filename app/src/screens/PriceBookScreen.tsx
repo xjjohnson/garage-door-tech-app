@@ -110,11 +110,24 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
           ) : (
             <>
               {path.length > 0 ? (
-                <Pressable onPress={() => setPath(path.slice(0, -1))} accessibilityRole="button" testID="price-book-up" style={({ pressed }) => [styles.up, pressed && styles.pressed]}>
-                  <Text style={styles.upText}>‹ {path.length > 1 ? path[path.length - 2] : 'All categories'}</Text>
-                </Pressable>
+                <View style={styles.trail} testID="price-book-trail">
+                  {['All', ...path].map((name, n) => {
+                    const here = n === path.length;
+                    return (
+                      <View key={`${n}-${name}`} style={styles.crumb}>
+                        {n > 0 ? <Text style={styles.meta}>›</Text> : null}
+                        {here ? (
+                          <Text style={styles.crumbHere} accessibilityRole="header">{name}</Text>
+                        ) : (
+                          <Pressable onPress={() => setPath(path.slice(0, n))} accessibilityRole="button" accessibilityLabel={n === 0 ? 'All categories' : name} testID={n === path.length - 1 ? 'price-book-up' : `price-book-crumb-${n}`} style={({ pressed }) => [styles.crumbLink, pressed && styles.pressed]}>
+                            <Text style={styles.crumbText}>{name}</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
               ) : null}
-              {path.length > 0 ? <SectionTitle>{path[path.length - 1]}</SectionTitle> : null}
               {level.folders.length > 0 ? (
                 <View style={styles.tiles}>
                   {level.folders.map((f) => (
@@ -185,43 +198,50 @@ function ItemRow({ item, source, onTruck, favorite, onToggle, onOpen, basket }: 
   const qty = basket?.qty(item.id) ?? 0;
   const label = item.variant ?? item.name;
   const uri = usePhoto(source, [itemPhoto(item)]);
+  const about = (item.details || item.description || '').replace(/\s+/g, ' ').trim();
+  const small = [basket ? '' : item.kind === 'service' ? 'Service' : 'Material', onTruck ? `${onTruck} on truck` : '', item.code].filter(Boolean).join(' · ');
   return (
     <View style={styles.item} testID={`price-book-item-${item.id}`}>
-      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint="Opens its page" testID={`price-book-open-${item.id}`} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
-        {uri ? <ProductPhoto uri={uri} style={styles.photo} testID={`price-book-photo-${item.id}`} /> : null}
-        <View style={styles.grow}>
+      {uri ? (
+        <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${label}, photo`}>
+          <ProductPhoto uri={uri} style={styles.photo} testID={`price-book-photo-${item.id}`} />
+        </Pressable>
+      ) : null}
+      <View style={styles.grow}>
+        <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint="Opens its page" testID={`price-book-open-${item.id}`} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
           {item.variant && item.baseName ? <Text style={styles.meta}>{item.baseName}</Text> : null}
           <Text style={styles.name}>{label}</Text>
-          <Text style={styles.meta} numberOfLines={2}>
-            {[basket ? formatMoney(item.cents) : item.kind === 'service' ? 'Service' : 'Material', onTruck ? `${onTruck} on truck` : '', item.code, item.description].filter(Boolean).join(' · ')}
-          </Text>
-        </View>
-      </Pressable>
-      {basket ? (
-        <>
-          {qty > 0 ? (
+        </Pressable>
+        <View style={styles.priceRow}>
+          <View style={styles.grow}>
+            <Text style={styles.price}>{formatMoney(item.cents)}</Text>
+            {small ? <Text style={styles.meta} numberOfLines={1}>{small}</Text> : null}
+          </View>
+          {basket ? (
             <>
-              <StepButton label="−" name={`One fewer ${label}`} onPress={() => basket.step(item, -1)} testID={`price-book-less-${item.id}`} />
-              <Text style={styles.qty} testID={`price-book-qty-${item.id}`}>{qty}</Text>
+              {qty > 0 ? (
+                <>
+                  <StepButton label="−" name={`One fewer ${label}`} onPress={() => basket.step(item, -1)} testID={`price-book-less-${item.id}`} />
+                  <Text style={styles.qty} testID={`price-book-qty-${item.id}`}>{qty}</Text>
+                </>
+              ) : null}
+              <StepButton label="+" name={`Add ${label}`} onPress={() => basket.step(item, 1)} testID={`price-book-pick-${item.id}`} />
             </>
-          ) : null}
-          <StepButton label="+" name={`Add ${label}`} onPress={() => basket.step(item, 1)} testID={`price-book-pick-${item.id}`} />
-        </>
-      ) : (
-        <>
-          <Text style={styles.price}>{formatMoney(item.cents)}</Text>
-          <Pressable
-            onPress={onToggle}
-            accessibilityRole="button"
-            accessibilityLabel={favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
-            accessibilityState={{ selected: favorite }}
-            testID={`price-book-star-${item.id}`}
-            style={({ pressed }) => [styles.star, pressed && styles.pressed]}
-          >
-            <Text style={[styles.starText, favorite && styles.starOn]}>{favorite ? '★' : '☆'}</Text>
-          </Pressable>
-        </>
-      )}
+          ) : (
+            <Pressable
+              onPress={onToggle}
+              accessibilityRole="button"
+              accessibilityLabel={favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
+              accessibilityState={{ selected: favorite }}
+              testID={`price-book-star-${item.id}`}
+              style={({ pressed }) => [styles.star, pressed && styles.pressed]}
+            >
+              <Text style={[styles.starText, favorite && styles.starOn]}>{favorite ? '★' : '☆'}</Text>
+            </Pressable>
+          )}
+        </View>
+        {about ? <Text style={styles.meta} numberOfLines={2}>{about}</Text> : null}
+      </View>
     </View>
   );
 }
@@ -243,16 +263,20 @@ const useStyles = makeStyles(() => ({
   variantHeading: { fontSize: fs(16), fontWeight: '800', color: colors.text, paddingHorizontal: sp(12), paddingTop: sp(12) },
   error: { fontSize: type.body, fontWeight: '800', color: colors.stop },
   input: { minHeight: touch.min, borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.border, paddingHorizontal: sp(14), fontSize: type.body, fontWeight: '700', color: colors.text, backgroundColor: colors.card },
-  up: { minHeight: touch.min, justifyContent: 'center' },
-  upText: { fontSize: type.body, fontWeight: '800', color: colors.text },
+  trail: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: sp(6) },
+  crumb: { flexDirection: 'row', alignItems: 'center', gap: sp(6), minHeight: touch.min },
+  crumbLink: { minHeight: touch.min, minWidth: 32, justifyContent: 'center' },
+  crumbText: { fontSize: type.body, fontWeight: '800', color: colors.selected },
+  crumbHere: { fontSize: type.body, fontWeight: '800', color: colors.text },
   list: { borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.line, backgroundColor: colors.card, overflow: 'hidden' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: sp(12) },
   tile: { width: '48.5%', borderRadius: rad(14), borderWidth: bw(1.5), borderColor: colors.line, backgroundColor: colors.card, overflow: 'hidden' },
   tilePhoto: { width: '100%', aspectRatio: 1.65 },
   tileText: { padding: sp(12), gap: sp(2), minHeight: touch.min, justifyContent: 'center' },
-  photo: { width: 64, height: 64, borderRadius: rad(8) },
-  open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: sp(12), minHeight: touch.min },
-  item: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: sp(8), paddingHorizontal: sp(12), paddingVertical: sp(10), borderBottomWidth: 1, borderBottomColor: colors.line },
+  photo: { width: 96, height: 80, borderRadius: rad(8) },
+  open: { gap: sp(2) },
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: sp(8), minHeight: touch.min },
+  item: { minHeight: touch.min, flexDirection: 'row', alignItems: 'flex-start', gap: sp(8), paddingHorizontal: sp(12), paddingVertical: sp(10), borderBottomWidth: 1, borderBottomColor: colors.line },
   name: { fontSize: type.body, fontWeight: '800', color: colors.text },
   price: { fontSize: type.body, fontWeight: '800', color: colors.text },
   step: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center', borderRadius: rad(12), borderWidth: bw(1.5), borderColor: colors.border, backgroundColor: colors.card },

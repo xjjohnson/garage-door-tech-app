@@ -35,7 +35,7 @@ export function Pill({ label, onPress, on, testID, hint }: { label: string; onPr
 }
 
 /** A row that opens another page: a label, a detail line and a chevron. */
-export function NavRow({ label, detail, href, onPress, testID, badge }: { label: string; detail?: string; href?: Href; onPress?: () => void; testID?: string; badge?: string }) {
+export function NavRow({ label, detail, href, onPress, testID, badge, bare }: { label: string; detail?: string; href?: Href; onPress?: () => void; testID?: string; badge?: string; /** No line under it, for a row alone in a card. */ bare?: boolean }) {
   const styles = useStyles();
   return (
     <Pressable
@@ -43,7 +43,7 @@ export function NavRow({ label, detail, href, onPress, testID, badge }: { label:
       accessibilityRole="button"
       accessibilityHint={detail}
       testID={testID}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, bare && styles.bare, pressed && styles.pressed]}
     >
       <View style={styles.rowText}>
         <Text style={[styles.buttonText, styles.left]}>{label}</Text>
@@ -80,6 +80,7 @@ const useStyles = makeStyles(() => ({
   pressed: { backgroundColor: colors.info },
   buttonText: { fontSize: type.body, fontWeight: '800', color: colors.text, textAlign: 'center' },
   row: { minHeight: touch.min, borderBottomWidth: 1, borderBottomColor: colors.line, flexDirection: 'row', alignItems: 'center', paddingVertical: sp(10), gap: sp(8) },
+  bare: { borderBottomWidth: 0 },
   rowText: { flex: 1, gap: sp(2) },
   left: { textAlign: 'left' },
   meta: { fontSize: fs(16), fontWeight: '600', color: colors.muted },

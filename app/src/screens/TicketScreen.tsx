@@ -3,15 +3,15 @@ import { DocTermLine } from '../components/DocTermLine';
 import { ShareLinks } from '../components/ShareLinks';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { LayoutChangeEvent, View } from 'react-native';
+import { LayoutChangeEvent, View, Pressable } from 'react-native';
 import { Text } from '../components/AppText';
 import { Action, NavRow, Pill } from '../components/Buttons';
-import { Dock, usePageScroll } from '../components/Page';
+import { Dock, PageHeading, usePageScroll } from '../components/Page';
 import { EstimatesPanel } from '../components/EstimatesPanel';
 import { ChipRow } from '../components/controls';
 import { useInvoiceOdoo, usePartner, useSalesOdoo } from '../components/OdooSales';
 import { invoiceLabel, invoiceNo, invoiceStatus, newId } from '../lib/invoices';
-import { awaitingPick, cancelDeclined, EstimateSet, addEstimate, markSignatureSent, openEstimates, pickEstimate } from '../lib/estimates';
+import { awaitingPick, cancelDeclined, EstimateSet, addEstimate, estimateName, markSignatureSent, openEstimates, pickEstimate } from '../lib/estimates';
 import { sendOrderSignature } from '../lib/odooSales';
 import { signaturePng } from '../lib/signaturePng';
 import { useAttachments } from '../lib/useAttachments';
@@ -36,7 +36,8 @@ import { useJobs } from '../lib/useJobs';
 import { useStock } from '../lib/useStock';
 import { EmailResult, emailedText, emailRecord, partnerEmail } from '../lib/odooReports';
 import { usePriceSheet } from '../lib/usePriceSheet';
-import { colors, type, fs, rad, sp } from '../theme';
+import { Icon } from '../components/Icon';
+import { colors, touch, type, fs, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
 const message = (e: unknown) => (e instanceof OdooError || e instanceof Error ? e.message : "Couldn't reach Odoo. Try again.");
@@ -54,7 +55,7 @@ const SYNC_DELAY_MS = 1500;
  * job marks the work done, makes the invoice from the ticket, posts it in
  * Odoo and opens it for the customer to sign.
  */
-export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => number }) {
+export function TicketScreen({ job, startSend, now = Date.now }: { job: Job; /** Open the Send choices first. */ startSend?: boolean; now?: () => number }) {
   const styles = useStyles();
   const { setTicket, setEstimates, setOdooOrder, setStep } = useJobs();
   const invoiceOdoo = useInvoiceOdoo(now);
@@ -83,7 +84,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
   const [emailTo, setEmailTo] = useState<{ pid: number; email: string } | null>(null);
   const [emailed, setEmailed] = useState<EmailResult | null>(null);
   const [emailing, setEmailing] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(startSend ? 'send' : null);
   const scrollTo = usePageScroll();
   const shownPanel = useRef<Panel | null>(null);
   const run = useRef(0);
@@ -415,6 +416,25 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
     if (panel && shownPanel.current !== panel) scrollTo(e.nativeEvent.layout.y - 100);
     shownPanel.current = panel;
   };
+  // A photo for the job without leaving the ticket: Before until the work is done, After from then on.
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
+  const shooting = useRef(false);
+  const takePhoto = async () => {
+    if (!attachments.media) return setPhotoNote('Photos need the phone app.');
+    if (shooting.current) return;
+    shooting.current = true;
+    try {
+      const uri = await attachments.media.takePhoto();
+      if (!uri) return;
+      const kind = job.steps?.workDoneAt ? 'after' : 'before';
+      attachments.addPhotos(job.id, [uri], kind);
+      setPhotoNote(`Photo saved on the job under ${kind === 'after' ? 'After' : 'Before'}.`);
+    } catch {
+      setPhotoNote("Couldn't take that photo. Check the app is allowed to use the camera.");
+    } finally {
+      shooting.current = false;
+    }
+  };
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
   const close = () => setPanel(null);
   const priced = hasPriced(ticket);
@@ -424,6 +444,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
 
   return (
     <View style={styles.stack} testID="ticket">
+      {openEstimates(others).length > 0 ? <PageHeading title={estimateName(ticket, 0)} /> : null}
       <View>
         <View style={styles.forRow}>
           <Text style={styles.for}>{jobName(job)}</Text>
@@ -477,7 +498,7 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
           ))}
           {orderMsg ? <Text style={styles.meta} testID="ticket-part-order-msg">{orderMsg}</Text> : null}
           <View style={styles.pills}>
-            <Pill label="Open Parts used on the job" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} testID="ticket-parts-open-job" />
+            <Pill label="Open parts on the job" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id, tab: 'work' } })} testID="ticket-parts-open-job" />
           </View>
         </View>
       ) : null}
@@ -592,8 +613,8 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
 
       {!invoice ? (
         <View style={styles.pair}>
-          <Action label="Show the customer" grow disabled={!priced} onPress={() => { close(); router.push({ pathname: '/ticket-show/[id]', params: { id: job.id } }); }} testID="ticket-show" />
-          <Action label="Send estimate" grow disabled={!priced} onPress={() => toggle('send')} testID="ticket-send" />
+          <Action label="Present" grow disabled={!priced} onPress={() => { close(); router.push({ pathname: '/ticket-show/[id]', params: { id: job.id } }); }} testID="ticket-show" />
+          <Action label="Send" grow disabled={!priced} onPress={() => toggle('send')} testID="ticket-send" />
         </View>
       ) : null}
       <View testID="ticket-totals">
@@ -630,7 +651,11 @@ export function TicketScreen({ job, now = Date.now }: { job: Job; now?: () => nu
             {missingParts.length === 1 ? '1 part' : `${missingParts.length} parts`} to sort out first
           </Text>
         ) : null}
+        {photoNote ? <Text style={styles.meta} testID="ticket-photo-note">{photoNote}</Text> : null}
         <View style={styles.bar}>
+          <Pressable onPress={takePhoto} accessibilityRole="button" accessibilityLabel="Take a photo for this job" testID="ticket-camera" style={({ pressed }) => [styles.camera, pressed && styles.cameraPressed]}>
+            <Icon name="cam" size={26} color={colors.text} />
+          </Pressable>
           <View style={styles.barTotal}>
             <Text style={styles.meta}>{odooTotals || ticket.lines.length === 0 ? 'Total with tax' : 'Total, estimated tax'}</Text>
             <Text style={styles.total} testID="ticket-total" numberOfLines={1} adjustsFontSizeToFit>
@@ -653,6 +678,8 @@ const useStyles = makeStyles(() => ({
   pair: { flexDirection: 'row', gap: sp(8) },
   bar: { flexDirection: 'row', alignItems: 'center', gap: sp(12) },
   barTotal: { flex: 1 },
+  camera: { width: touch.min, height: touch.min, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.info },
+  cameraPressed: { opacity: 0.7 },
   total: { fontSize: fs(28), fontWeight: '800', color: colors.text },
   for: { flex: 1, fontSize: fs(22), fontWeight: '800', color: colors.text },
   meta: { fontSize: fs(15), fontWeight: '600', color: colors.muted },

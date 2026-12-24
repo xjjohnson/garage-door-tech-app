@@ -59,7 +59,7 @@ function OptionPhoto({ ticket, book, id }: { ticket: Ticket; book: PriceBook; id
  * and a button that opens the signature box. Nothing here edits the ticket, and
  * nothing the office uses (stock, Odoo numbers) shows.
  */
-export function CustomerViewScreen({ job }: { job: Job }) {
+export function CustomerViewScreen({ job, sign }: { job: Job; /** Open the signature box straight away, when there is only one estimate to approve. */ sign?: boolean }) {
   const styles = useStyles();
   const { setEstimates } = useJobs();
   const { sheet } = usePriceSheet();
@@ -67,9 +67,9 @@ export function CustomerViewScreen({ job }: { job: Job }) {
   const { invoices } = useInvoices();
   const attachments = useAttachments();
   const [open, setOpen] = useState<string | null>(null);
-  const [signing, setSigning] = useState<string | null>(null);
   const options = customerOptions(job, sheet.taxPercent);
   const invoiced = invoices.some((i) => i.jobId === job.id && invoiceStatus(i) !== 'void');
+  const [signing, setSigning] = useState<string | null>(() => (sign && options.length === 1 && !invoiced && !signedNow(options[0].ticket) ? options[0].id ?? '' : null));
   const target = signing === null ? undefined : options.find((o) => (o.id ?? '') === signing);
   const many = options.length > 1;
   return (
@@ -126,7 +126,7 @@ export function CustomerViewScreen({ job }: { job: Job }) {
       <SignatureSheet
         visible={!!target}
         title={many ? 'Approve this option' : 'Approve the estimate'}
-        agreement={target ? `I approve ${target.ticket.title?.trim() ? `"${target.ticket.title.trim()}"` : 'this estimate'} for ${formatMoney(target.total)}.` : ''}
+        agreement={target ? `I approve ${target.ticket.title?.trim() ? `"${target.name}"` : 'this estimate'} for ${formatMoney(target.total)}.` : ''}
         initialName={job.customer}
         onCancel={() => setSigning(null)}
         onSave={(sig) => {
