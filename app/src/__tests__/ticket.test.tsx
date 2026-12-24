@@ -29,6 +29,7 @@ import {
   ticketParts,
   ticketRef,
   toQuoteLines,
+  partsToOrder,
   unaccountedParts,
 } from '../lib/ticket';
 import { DeviceMedia } from '../lib/deviceMedia';
@@ -830,5 +831,32 @@ describe('saving the same estimate twice at once', () => {
     expect(creates).toBe(1);
     expect(a.order.id).toBe(90);
     expect(b.order.id).toBe(90);
+  });
+});
+
+describe('partsToOrder', () => {
+  const line = (id: number, qty: number, extra = {}) => ({ id: `l${id}`, name: `P${id}`, qty, unitCents: 100, kind: 'material' as const, productId: id, ...extra });
+  const item = (id: number, onHand: number) => ({ id: `i${id}`, odooId: id, onHand });
+  const use = (id: number, qty: number, jobId = 'j1') => ({ itemId: `i${id}`, name: `P${id}`, qty, jobId });
+  const t = (...lines: ReturnType<typeof line>[]) => ({ lines });
+
+  it('lists a part the job used the last of, not one the truck still has', () => {
+    expect(partsToOrder(t(line(1, 1), line(2, 1)), [item(1, 0), item(2, 21)], [use(1, 1), use(2, 1)], 'j1')).toEqual([{ id: 1, name: 'P1', qty: 1 }]);
+  });
+
+  it('orders only what the truck is short, counting what was already taken', () => {
+    expect(partsToOrder(t(line(1, 5)), [item(1, 2)], [], 'j1')).toEqual([{ id: 1, name: 'P1', qty: 3 }]);
+    expect(partsToOrder(t(line(1, 5)), [item(1, 2)], [use(1, 3)], 'j1')).toEqual([]);
+    expect(partsToOrder(t(line(1, 5)), [item(1, 2)], [use(1, 3, 'other')], 'j1')).toHaveLength(1);
+  });
+
+  it('lists a part that is not a truck item, and leaves out labor, bought parts and ones on order', () => {
+    expect(partsToOrder(t(line(1, 2), line(2, 1, { kind: 'service' })), [], [], 'j1')).toEqual([{ id: 1, name: 'P1', qty: 2 }]);
+    expect(partsToOrder({ ...t(line(1, 2)), bought: ['l1'] }, [], [], 'j1')).toEqual([]);
+    expect(partsToOrder(t(line(1, 2)), [item(1, 0)], [], 'j1', [{ jobId: 'j1', lines: [{ itemId: 'i1' }] }])).toEqual([]);
+  });
+
+  it('lists a part taken by hand that ran out', () => {
+    expect(partsToOrder(undefined, [item(1, 0), item(2, 4)], [use(1, 2), use(2, 1)], 'j1')).toEqual([{ id: 1, name: 'P1', qty: 2 }]);
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './AppText';
 import { Pill } from './Buttons';
@@ -8,7 +8,7 @@ import { needsSerial } from '../lib/odooSerials';
 import { createProduct, readProducts, searchProducts, StockProduct } from '../lib/odooStock';
 import { itemPhoto, PriceBook } from '../lib/priceBook';
 import { findByCode, openPurchases, StockItem } from '../lib/stock';
-import { boughtParts, ticketParts, unaccountedParts } from '../lib/ticket';
+import { boughtParts, partsToOrder, PartToOrder, ticketParts, unaccountedParts } from '../lib/ticket';
 import { useJobs } from '../lib/useJobs';
 import { useOdoo } from '../lib/useOdoo';
 import { usePriceBook } from '../lib/usePriceBook';
@@ -34,7 +34,7 @@ export function JobParts({ jobId }: { jobId: string }) {
   const { jobs, setTicket } = useJobs();
   const [scanning, setScanning] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [ordering, setOrdering] = useState<{ part?: WantedPart; q?: string } | false>(false);
+  const [ordering, setOrdering] = useState<{ part?: PartToOrder; q?: string } | false>(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useTruckSync();
@@ -60,21 +60,10 @@ export function JobParts({ jobId }: { jobId: string }) {
   // Once the work is done the "order it before Create invoice" prompt no longer applies.
   const missing = job?.steps?.workDoneAt ? [] : unaccountedParts(job?.ticket, items, jobId, purchases).filter((p) => p.why === 'not-on-truck');
   const bought = boughtParts(job?.ticket);
-  // What this job needs, to order without looking it up: the ticket's parts and any taken by hand, less what was bought or is already on order.
-  const wanted = useMemo(() => {
-    const out = new Map<number, WantedPart>();
-    const add = (id: number | undefined, name: string, qty: number) => {
-      if (id) out.set(id, { id, name, qty: (out.get(id)?.qty ?? 0) + qty });
-    };
-    for (const l of job?.ticket?.lines ?? []) if (l.kind === 'material' && !job?.ticket?.bought?.includes(l.id)) add(l.productId, l.name, l.qty);
-    for (const u of mine) {
-      const id = items.find((i) => i.id === u.itemId)?.odooId;
-      if (id && !out.has(id)) add(id, u.name, u.qty);
-    }
-    for (const po of waiting) for (const l of po.lines) out.delete(items.find((i) => i.id === l.itemId)?.odooId ?? 0);
-    return [...out.values()];
-  }, [job?.ticket, mine, waiting, items]);
-  const order = (o: { part?: WantedPart; q?: string }) => (client ? setOrdering(o) : setNote('Sign in to Odoo (Team) to order a part for this job.'));
+  // What to order without looking it up: only the job's parts the truck can't cover.
+  const wanted = partsToOrder(job?.ticket, items, used ?? [], jobId, purchases);
+  const leftOnTruck = (itemId: string) => items.find((i) => i.id === itemId)?.onHand;
+  const order = (o: { part?: PartToOrder; q?: string }) => (client ? setOrdering(o) : setNote('Sign in to Odoo (Team) to order a part for this job.'));
   const orderLine = (lineId: string, name: string) => {
     const id = job?.ticket?.lines.find((l) => l.id === lineId)?.productId;
     const part = wanted.find((w) => w.id === id);
@@ -150,10 +139,14 @@ export function JobParts({ jobId }: { jobId: string }) {
           <Text style={[styles.body, styles.grow]}>
             {u.qty} x {u.name}
           </Text>
-          {u.move && u.sentAt ? (
-            <Text style={styles.note} testID={`job-part-moved-${u.id}`}>
-              In Odoo
+          {leftOnTruck(u.itemId) !== undefined ? (
+            <Text style={[styles.note, leftOnTruck(u.itemId)! <= 0 && styles.out]} accessibilityLabel={`${leftOnTruck(u.itemId)} left on the truck`} testID={`job-part-left-${u.id}`}>
+              {`${leftOnTruck(u.itemId)} left`}
             </Text>
+          ) : null}
+          {u.move && u.sentAt ? (
+            // Already taken off in Odoo, so there is no Undo. With no truck item to count, say so instead.
+            leftOnTruck(u.itemId) === undefined ? <Text style={styles.note} testID={`job-part-moved-${u.id}`}>In Odoo</Text> : null
           ) : (
             <Pressable onPress={() => undoUse(u.id)} accessibilityRole="button" accessibilityLabel={`Put ${u.name} back on the truck`} testID={`job-part-undo-${u.id}`} style={styles.undo}>
               <Text style={styles.undoText}>Undo</Text>
@@ -237,6 +230,7 @@ export function JobParts({ jobId }: { jobId: string }) {
           initial={ordering.q}
           part={ordering.part}
           wanted={wanted}
+          onTruck={(id) => items.find((i) => i.odooId === id)?.onHand ?? 0}
           vendors={suppliers.filter((x) => x.odooId).map((x) => x.name).sort((a, b) => a.localeCompare(b))}
           read={async (id) => (await readProducts(client, [id]))[0]}
           search={(q) => searchProducts(client, q)}
@@ -255,13 +249,6 @@ export function JobParts({ jobId }: { jobId: string }) {
   );
 }
 
-/** A part on the job that can be ordered: its Odoo product and how many. */
-interface WantedPart {
-  id: number;
-  name: string;
-  qty: number;
-}
-
 interface PartOrder {
   product: StockProduct;
   qty: number;
@@ -270,7 +257,7 @@ interface PartOrder {
 }
 
 /** Opens on the job's own part when it is known. Otherwise picks one: from the job, the price book, all of Odoo, or makes it. Then how many and who from. The last tap only makes a draft for the buyer; parts are always picked up. */
-function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, search, make, onSend, onClose }: { initial?: string; part?: WantedPart; wanted?: WantedPart[]; vendors?: string[]; read: (id: number) => Promise<StockProduct | undefined>; search: (q: string) => Promise<StockProduct[]>; make: (name: string) => Promise<StockProduct>; onSend: (o: PartOrder) => void; onClose: () => void }) {
+function OrderSheet({ initial = '', part, wanted = [], onTruck, vendors = [], read, search, make, onSend, onClose }: { initial?: string; part?: PartToOrder; wanted?: PartToOrder[]; onTruck: (id: number) => number; vendors?: string[]; read: (id: number) => Promise<StockProduct | undefined>; search: (q: string) => Promise<StockProduct[]>; make: (name: string) => Promise<StockProduct>; onSend: (o: PartOrder) => void; onClose: () => void }) {
   const styles = useStyles();
   // What the price book was last searched for, kept for "Different part".
   const [q, setQ] = useState(initial);
@@ -335,11 +322,14 @@ function OrderSheet({ initial = '', part, wanted = [], vendors = [], read, searc
                 {looking ? <Text style={styles.note}>Asking Odoo…</Text> : null}
                 {wanted.length > 0 ? (
                   <>
-                    <Text style={styles.label}>On this job</Text>
+                    <Text style={styles.label}>Needs ordering</Text>
                     {wanted.map((w) => (
                       <Pressable key={w.id} onPress={() => pick(w)} accessibilityRole="button" testID={`job-order-wanted-${w.id}`} style={({ pressed }) => [styles.pick, pressed && styles.pressed]}>
                         <PartPhoto book={book} id={w.id} />
-                        <Text style={[styles.body, styles.grow]}>{`${w.qty} x ${w.name}`}</Text>
+                        <View style={styles.grow}>
+                          <Text style={styles.body}>{`${w.qty} x ${w.name}`}</Text>
+                          <Text style={styles.note}>{onTruck(w.id) > 0 ? `Only ${onTruck(w.id)} on truck` : 'None on truck'}</Text>
+                        </View>
                         <Pill label="Order" onPress={() => pick(w)} testID={`job-order-wanted-go-${w.id}`} />
                       </Pressable>
                     ))}
@@ -478,6 +468,7 @@ const useStyles = makeStyles(() => ({
   label: { fontSize: fs(15), fontWeight: '800', color: colors.muted },
   body: { fontSize: type.body, fontWeight: '700', color: colors.text },
   note: { fontSize: fs(16), fontWeight: '700', color: colors.muted },
+  out: { color: colors.stop },
   line: { flexDirection: 'row', alignItems: 'center', gap: sp(8) },
   grow: { flex: 1 },
   row: { flexDirection: 'row', gap: sp(8) },
