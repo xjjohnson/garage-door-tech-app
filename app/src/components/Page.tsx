@@ -69,6 +69,8 @@ export function Page({ title, children, testID }: { title: string; children: Rea
     <HeadingContext.Provider value={setHeading}>
     <DockContext.Provider value={setDock}>
     <SafeAreaView style={styles.root} edges={['top', 'left', 'right', 'bottom']} testID={testID}>
+      {/* Inside the safe area, so buttons laid over a photo start below the phone's status bar. */}
+      <View style={styles.inside}>
       <View style={[styles.head, photo ? styles.headOver : null]} pointerEvents="box-none">
         <Pressable
           onPress={() => { if (!runBackStep()) router.canGoBack() ? router.back() : router.replace('/jobs'); }}
@@ -106,6 +108,7 @@ export function Page({ title, children, testID }: { title: string; children: Rea
           {dock}
         </View>
       ) : null}
+      </View>
     </SafeAreaView>
     </DockContext.Provider>
     </HeadingContext.Provider>
@@ -114,6 +117,7 @@ export function Page({ title, children, testID }: { title: string; children: Rea
 
 const useStyles = makeStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
+  inside: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'center', gap: sp(12), paddingHorizontal: sp(16), paddingVertical: sp(10), backgroundColor: colors.head },
   titleBox: { flex: 1, gap: sp(4) },
   title: { fontSize: type.big, fontWeight: '800', color: colors.onHead },

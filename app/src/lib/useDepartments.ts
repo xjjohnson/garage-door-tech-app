@@ -85,6 +85,16 @@ export function useTech(): boolean {
 }
 
 /**
+ * Whether this person may move a booked visit. That is dispatch's job, so a plain tech can't; the
+ * owner, a dispatcher, the office or sales can, also while they are working in the Tech role.
+ */
+export function useCanMoveVisits(): boolean {
+  const tech = useTech();
+  const { access } = useAllAccess();
+  return !tech || access.owner || access.dispatch || access.office || access.sales;
+}
+
+/**
  * True for a person whose only app role is Dispatcher: the app then shows the
  * dispatcher bar (Today, Jobs, Needs you, Week, More) and nothing for the field
  * or the office. Someone who also holds the owner, office, sales, warehouse or

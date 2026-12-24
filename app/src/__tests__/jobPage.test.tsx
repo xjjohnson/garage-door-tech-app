@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { DEFAULT_MATCH_FORM } from '../lib/forms';
 import { ATTACHMENTS_STORAGE_KEY } from '../lib/attachments';
 import { DeviceMedia } from '../lib/deviceMedia';
 import { createJob, JOBS_STORAGE_KEY, parseJobs } from '../lib/jobs';
+import { addDays, parseSchedule, SCHEDULE_STORAGE_KEY, startOfDay } from '../lib/schedule';
 import { addTyped, EMPTY_TICKET } from '../lib/ticket';
 import { renderApp } from '../testing/renderApp';
 
@@ -62,4 +63,19 @@ it('takes a photo from the ticket and keeps it on the job', async () => {
   await tap('ticket-camera');
   expect(screen.getByTestId('ticket-photo-note')).toHaveTextContent(/saved on the job under Before/);
   expect(JSON.parse((await AsyncStorage.getItem(ATTACHMENTS_STORAGE_KEY))!).photos).toMatchObject([{ jobId: 'j1', uri: 'file:///photos/p1.jpg', kind: 'before' }]);
+});
+
+it("changes the job's appointment and comes back to the job, keeping its arrival window", async () => {
+  const day = addDays(startOfDay(Date.now()), 1);
+  await start(false);
+  await AsyncStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify([{ id: 'v1', jobId: 'j1', start: day + 9 * 3_600_000, minutes: 60, windowMinutes: 60, name: 'Josh', address: '12 Oak St', phone: '', what: '', status: 'booked', createdAt: 1, updatedAt: 1 }]));
+  await renderApp('/job/j1');
+  await settle();
+  expect(screen.getByTestId('job-visit')).toHaveTextContent(/Arrive 9:00.*Tomorrow.*Change/);
+  await tap('job-visit');
+  await fireEvent.press(within(screen.getByTestId('book-time')).getByText('2:00 pm'));
+  await tap('book-save');
+  expect(screen.queryByTestId('book-sheet')).toBeNull();
+  expect(screen.getByTestId('job-visit')).toHaveTextContent(/Arrive 2:00/);
+  expect(parseSchedule(await AsyncStorage.getItem(SCHEDULE_STORAGE_KEY))).toMatchObject([{ id: 'v1', windowMinutes: 60 }]);
 });

@@ -46,7 +46,7 @@ function fakeOdoo(refuseDeleted = false) {
     const [, , , model, method, args, kw = {}] = params.args as [string, number, string, string, string, unknown[], Row];
     calls.push({ model, method, args, kw });
     if (method === 'fields_get') {
-      if (model === 'fsm.order') return reply({ name: {}, location_id: {}, person_id: {}, scheduled_date_start: {}, scheduled_duration: {}, stage_id: {}, description: {}, todo: {}, template_id: {}, type: {}, date_start: {}, date_end: {} });
+      if (model === 'fsm.order') return reply({ name: {}, location_id: {}, person_id: {}, scheduled_date_start: {}, scheduled_duration: {}, request_early: {}, request_late: {}, stage_id: {}, description: {}, todo: {}, template_id: {}, type: {}, date_start: {}, date_end: {} });
       if (model === 'fsm.template') return reply({ name: {}, instructions: {}, duration: {}, type_id: {}, active: {} });
       if (model === 'fsm.stage') return reply({ name: {}, is_closed: {} });
       if (model === 'res.partner') return reply({ name: {}, customer_rank: {} });
@@ -427,7 +427,7 @@ describe('job sync in the background', () => {
 
   it('brings a time and worker set in Odoo back to the phone', async () => {
     const o = fakeOdoo();
-    o.orders.push({ id: 500, name: 'FSO500', person_id: 40, scheduled_date_start: toOdooTime(at(15, 1)), scheduled_duration: 2, stage_id: [1, 'New'] });
+    o.orders.push({ id: 500, name: 'FSO500', person_id: 40, scheduled_date_start: toOdooTime(at(15, 1)), scheduled_duration: 2, request_early: toOdooTime(at(15, 1)), request_late: toOdooTime(at(18, 1)), stage_id: [1, 'New'] });
     o.orders.push({ id: 501, name: 'FSO501', person_id: 41, scheduled_date_start: toOdooTime(at(9, 1)), scheduled_duration: 1, stage_id: [1, 'New'] });
     await AsyncStorage.setItem(
       JOBS_STORAGE_KEY,
@@ -438,7 +438,8 @@ describe('job sync in the background', () => {
     await renderSync(o.fetchFn);
     await settle();
     const visits = parseSchedule(await AsyncStorage.getItem(SCHEDULE_STORAGE_KEY));
-    expect(visits.map((v) => [v.id, v.jobId, v.start, v.minutes])).toEqual([['odoo-500', 'j1', at(15, 1), 120]]);
+    // With its arrival window from the first read, so moving the visit straight away can't clear it in Odoo.
+    expect(visits.map((v) => [v.id, v.jobId, v.start, v.minutes, v.windowMinutes])).toEqual([['odoo-500', 'j1', at(15, 1), 120, 180]]);
   });
 
   it('puts jobs given to me in Odoo on the schedule, and takes them off when they go to someone else', async () => {

@@ -156,7 +156,7 @@ export function OdooJobSync({ now = Date.now }: { now?: () => number }) {
           // Given a time and given to me in Odoo: put it on my schedule.
           if (st.start !== undefined && (!st.personId || st.personId === me) && !st.done) {
             const t = now();
-            add.push({ id, start: st.start, minutes: st.minutes ?? 60, jobId: job.id, ...(job.customerId ? { customerId: job.customerId } : {}), name: job.customer, address: job.address, phone: job.phone, what: job.what ?? '', status: 'booked', createdAt: t, updatedAt: t, syncedAt: t });
+            add.push({ id, start: st.start, minutes: st.minutes ?? 60, ...(st.windowMinutes ? { windowMinutes: st.windowMinutes } : {}), jobId: job.id, ...(job.customerId ? { customerId: job.customerId } : {}), name: job.customer, address: job.address, phone: job.phone, what: job.what ?? '', status: 'booked', createdAt: t, updatedAt: t, syncedAt: t });
           }
           continue;
         }

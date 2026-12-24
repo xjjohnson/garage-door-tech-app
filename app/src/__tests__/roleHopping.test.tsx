@@ -3,7 +3,7 @@ import { RoleChip } from '../components/RoleChip';
 import { NO_BADGES, setBadges } from '../lib/deptBadges';
 import { resetLaunchPicked, setActiveRole } from '../lib/activeRole';
 import { setRolePreviews } from '../lib/devFlags';
-import { useDispatcherOnly, useSalesOnly, useTech } from '../lib/useDepartments';
+import { useCanMoveVisits, useDispatcherOnly, useSalesOnly, useTech } from '../lib/useDepartments';
 import { useRoles } from '../lib/useRoles';
 import { RolesScreen } from '../screens/RolesScreen';
 import { useRoleTheme } from '../lib/useRoleTheme';
@@ -61,6 +61,17 @@ describe('working in more than one role', () => {
     await waitFor(() => expect(result.current.tech).toBe(true));
     await act(async () => setActiveRole('sales'));
     await waitFor(() => expect(result.current.sales).toBe(true));
+  });
+
+  it('a dispatcher or owner working as a tech can still move a visit, a plain tech cannot', async () => {
+    held = [DISPATCH, TECH];
+    const both = await renderHook(() => ({ tech: useTech(), move: useCanMoveVisits() }));
+    await act(async () => setActiveRole('tech'));
+    await waitFor(() => expect(both.result.current).toEqual({ tech: true, move: true }));
+    await both.unmount();
+    held = [TECH];
+    const plain = await renderHook(() => ({ tech: useTech(), move: useCanMoveVisits() }));
+    await waitFor(() => expect(plain.result.current).toEqual({ tech: true, move: false }));
   });
 
   it('Developer can look as two roles at once', async () => {
