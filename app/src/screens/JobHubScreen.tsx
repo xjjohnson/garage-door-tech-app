@@ -185,7 +185,7 @@ export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id
   const quoted = job.ticket ? currentTotals(job.ticket)?.total ?? subtotal(job.ticket) : 0;
   const owed = inv ? balance(inv) : quoted;
 
-  const status = job.status === 'done' && steps.every((x) => x.done) ? 'Finished' : site ? `On site ${site}` : job.steps?.onMyWayAt ? `On the way since ${formatTime(job.steps.onMyWayAt)}` : 'Not started';
+  const status = job.status === 'done' && steps.every((x) => x.done) ? 'Finished' : site ? `On site ${site}` : job.steps?.workDoneAt ? 'Work done' : job.status === 'done' ? 'Closed' : job.steps?.onMyWayAt ? `On the way since ${formatTime(job.steps.onMyWayAt)}` : 'Not started';
   const address = jobAddress(job, customer);
   const priced = !!job.ticket && [job.ticket, ...(job.estimates ?? []).filter((t) => !t.declinedAt)].some(hasPriced);
   const signed = !!job.ticket && !!signedNow(job.ticket);

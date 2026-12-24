@@ -82,11 +82,13 @@ export function Page({ title, children, testID }: { title: string; children: Rea
         {photo ? (
           <View style={styles.titleGap} pointerEvents="none" />
         ) : (
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
-            {heading?.title ?? title}
-          </Text>
+          <View style={styles.titleBox}>
+            <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
+              {heading?.title ?? title}
+            </Text>
+            {heading?.tag ? <Text style={styles.tag} testID={testID ? `${testID}-tag` : undefined}>{heading.tag}</Text> : null}
+          </View>
         )}
-        {heading?.tag && !photo ? <Text style={styles.tag} testID={testID ? `${testID}-tag` : undefined}>{heading.tag}</Text> : null}
         {heading?.onMenu ? (
           <Pressable onPress={heading.onMenu} accessibilityRole="button" accessibilityLabel="More choices" testID={testID ? `${testID}-menu` : undefined} style={({ pressed }) => [...round, pressed && styles.pressed]}>
             <Text style={[styles.dots, { color: buttonColor }]}>⋮</Text>
@@ -113,12 +115,13 @@ export function Page({ title, children, testID }: { title: string; children: Rea
 const useStyles = makeStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
   head: { flexDirection: 'row', alignItems: 'center', gap: sp(12), paddingHorizontal: sp(16), paddingVertical: sp(10), backgroundColor: colors.head },
-  title: { flex: 1, fontSize: type.big, fontWeight: '800', color: colors.onHead },
+  titleBox: { flex: 1, gap: sp(4) },
+  title: { fontSize: type.big, fontWeight: '800', color: colors.onHead },
   close: { width: touch.min - 4, height: touch.min - 4, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
   headOver: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, backgroundColor: 'transparent' },
   onPhoto: { backgroundColor: '#FFFFFF' },
   titleGap: { flex: 1 },
-  tag: { fontSize: fs(14), fontWeight: '800', color: colors.onHead, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: sp(12), paddingVertical: sp(5), borderRadius: radius.pill, overflow: 'hidden' },
+  tag: { alignSelf: 'flex-start', fontSize: fs(14), fontWeight: '800', color: colors.onHead, backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: sp(12), paddingVertical: sp(5), borderRadius: radius.pill, overflow: 'hidden' },
   dots: { fontSize: fs(24), fontWeight: '800' },
   photo: { width: '100%', height: 180 },
   lifted: { marginTop: -22, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: colors.bg },

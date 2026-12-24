@@ -1,7 +1,7 @@
 import { ReactNode, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
-import { Action } from '../components/Buttons';
+import { Action, Pill } from '../components/Buttons';
 import { ProductPhoto, usePhoto } from '../components/ProductPhoto';
 import { ProductSheet } from '../components/ProductSheet';
 import { SectionTitle, Segmented } from '../components/controls';
@@ -18,6 +18,17 @@ export interface Basket {
   step: (item: PriceBookItem, by: 1 | -1) => void;
 }
 
+/** Choosing one item, such as a part to order: tapping its row picks it. */
+export interface PickOne {
+  /** The button on each row, e.g. "Order". */
+  label: string;
+  onPick: (item: PriceBookItem) => void;
+  /** What the search box starts with. */
+  initialQuery?: string;
+  /** Shown under the matches while searching, for what the price book doesn't have. */
+  below?: (query: string) => ReactNode;
+}
+
 /** Rows drawn at first, and each time Show more is tapped. */
 const ROWS = 40;
 
@@ -29,11 +40,11 @@ export type PriceBookTab = 'all' | 'favorites' | 'instock';
  * (for adding several to a job at once); without, the price book is for looking up. Good /
  * better / best comes from Odoo's quotation templates, not from here.
  */
-export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', kind }: { basket?: Basket; now?: () => number; initialTab?: PriceBookTab; kind?: 'service' | 'material' }) {
+export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', kind, pick }: { basket?: Basket; pick?: PickOne; now?: () => number; initialTab?: PriceBookTab; kind?: 'service' | 'material' }) {
   const styles = useStyles();
   const { book: fullBook, loaded, favorites, toggle, refresh, busy, error, signedIn } = usePriceBook(now);
   const { items: stockItems } = useStock();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(pick?.initialQuery ?? '');
   const [tab, setTab] = useState<PriceBookTab>(basket ? 'all' : initialTab);
   const [path, setPath] = useState<string[]>([]);
   const [looking, setLooking] = useState<PriceBookItem | null>(null);
@@ -58,7 +69,7 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
   const inStock = useMemo(() => sortByName(book.items.filter((i) => onTruck.has(i.id))), [book.items, onTruck]);
   const favSet = useMemo(() => new Set(favorites), [favorites]);
 
-  const row = (i: PriceBookItem) => <ItemRow key={i.id} item={i} source={book.source} onTruck={onTruck.get(i.id)} favorite={favSet.has(i.id)} onToggle={() => toggle(i.id)} onOpen={() => setLooking(i)} basket={basket} />;
+  const row = (i: PriceBookItem) => <ItemRow key={i.id} item={i} source={book.source} onTruck={onTruck.get(i.id)} favorite={favSet.has(i.id)} onToggle={() => toggle(i.id)} onOpen={() => (pick ? pick.onPick(i) : setLooking(i))} basket={basket} pick={pick?.label} />;
   const rows = (list: PriceBookItem[], key: string) => <Rows key={key} rows={list.map(row)} />;
   const searching = query.trim().length > 0;
   const tabs = (
@@ -91,6 +102,7 @@ export function PriceBookScreen({ basket, now = Date.now, initialTab = 'all', ki
         <>
           <SectionTitle>{found.length === 1 ? '1 match' : `${found.length} matches`}</SectionTitle>
           {found.length === 0 ? <Text style={styles.note}>Nothing matches “{query.trim()}”.</Text> : rows(found, `found:${query.trim()}`)}
+          {pick?.below?.(query.trim())}
         </>
       ) : (
         <>
@@ -193,13 +205,13 @@ function Tile({ book, path, count, onPress }: { book: PriceBook; path: string[];
   );
 }
 
-function ItemRow({ item, source, onTruck, favorite, onToggle, onOpen, basket }: { item: PriceBookItem; source?: string; onOpen: () => void; onTruck?: number; favorite: boolean; onToggle: () => void; basket?: Basket }) {
+function ItemRow({ item, source, onTruck, favorite, onToggle, onOpen, basket, pick }: { pick?: string; item: PriceBookItem; source?: string; onOpen: () => void; onTruck?: number; favorite: boolean; onToggle: () => void; basket?: Basket }) {
   const styles = useStyles();
   const qty = basket?.qty(item.id) ?? 0;
   const label = item.variant ?? item.name;
   const uri = usePhoto(source, [itemPhoto(item)]);
   const about = (item.details || item.description || '').replace(/\s+/g, ' ').trim();
-  const small = [basket ? '' : item.kind === 'service' ? 'Service' : 'Material', onTruck ? `${onTruck} on truck` : '', item.code].filter(Boolean).join(' · ');
+  const small = [basket || pick ? '' : item.kind === 'service' ? 'Service' : 'Material', onTruck ? `${onTruck} on truck` : '', item.code].filter(Boolean).join(' · ');
   return (
     <View style={styles.item} testID={`price-book-item-${item.id}`}>
       {uri ? (
@@ -208,7 +220,7 @@ function ItemRow({ item, source, onTruck, favorite, onToggle, onOpen, basket }: 
         </Pressable>
       ) : null}
       <View style={styles.grow}>
-        <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint="Opens its page" testID={`price-book-open-${item.id}`} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
+        <Pressable onPress={onOpen} accessibilityRole="button" accessibilityHint={pick ? 'Picks it' : 'Opens its page'} testID={`price-book-open-${item.id}`} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
           {item.variant && item.baseName ? <Text style={styles.meta}>{item.baseName}</Text> : null}
           <Text style={styles.name}>{label}</Text>
         </Pressable>
@@ -227,6 +239,8 @@ function ItemRow({ item, source, onTruck, favorite, onToggle, onOpen, basket }: 
               ) : null}
               <StepButton label="+" name={`Add ${label}`} onPress={() => basket.step(item, 1)} testID={`price-book-pick-${item.id}`} />
             </>
+          ) : pick ? (
+            <Pill label={pick} onPress={onOpen} testID={`price-book-choose-${item.id}`} />
           ) : (
             <Pressable
               onPress={onToggle}
