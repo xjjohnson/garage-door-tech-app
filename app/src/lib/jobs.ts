@@ -12,6 +12,7 @@ import { Inspection, parseInspection, parseRepairs, Repair } from './inspection'
 import { DEFAULT_DOOR_FORM, DEFAULT_DRUMS_FORM, DEFAULT_EXTENSION_FORM, DEFAULT_MATCH_FORM, DoorForm, DrumsForm, ExtensionForm, MatchForm, restoreForm } from './forms';
 import { Tier, TIER_LABEL, TIERS } from './prices';
 import { parseEstimates } from './estimates';
+import { parsePermit, Permit } from './permit';
 import { parseTicket, Ticket } from './ticket';
 
 export const JOBS_STORAGE_KEY = 'jobs/v1';
@@ -71,6 +72,8 @@ interface JobBase extends JobDetails {
   odooGone?: true;
   /** A warranty callback: the earlier Field Service job this visit is about (src/lib/jobLinks.ts). */
   earlierJob?: { id: number; name: string };
+  /** The permit and city inspection, for a job that needs one (src/lib/permit.ts). */
+  permit?: Permit;
   /** The equipment a warranty callback is about (Odoo's Equipments list on the job). */
   units?: { id: number; name: string }[];
 }
@@ -88,12 +91,14 @@ export interface OdooSent {
   earlier?: number;
   /** Equipment ids already written on the job in Odoo, joined with commas. */
   units?: string;
+  /** The permit already written on the job in Odoo (permitKey). */
+  permit?: string;
 }
 
 export function parseOdooSent(v: unknown): OdooSent | undefined {
   const r = v as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || typeof r.notes !== 'string') return undefined;
-  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}), ...(typeof r.order === 'number' ? { order: r.order } : {}), ...(typeof r.earlier === 'number' ? { earlier: r.earlier } : {}), ...(typeof r.units === 'string' ? { units: r.units } : {}) };
+  return { notes: r.notes, steps: parseSteps(r.steps) ?? {}, done: r.done === true, ...(typeof r.closeNeeds === 'string' && r.closeNeeds ? { closeNeeds: r.closeNeeds } : {}), ...(typeof r.order === 'number' ? { order: r.order } : {}), ...(typeof r.earlier === 'number' ? { earlier: r.earlier } : {}), ...(typeof r.units === 'string' ? { units: r.units } : {}), ...(typeof r.permit === 'string' ? { permit: r.permit } : {}) };
 }
 
 /** When the tech tapped On my way, Arrived and Work done, ms. */
@@ -256,6 +261,7 @@ export function parseJobs(raw: string | null): Job[] {
       ...(parseEstimates(j.estimates).length ? { estimates: parseEstimates(j.estimates) } : {}),
       ...(parseOdooSent(j.odooSent) ? { odooSent: parseOdooSent(j.odooSent) } : {}),
       ...(j.odooGone === true ? { odooGone: true as const } : {}),
+      ...(parsePermit(j.permit) ? { permit: parsePermit(j.permit) } : {}),
       ...(parseUnits(j.units).length ? { units: parseUnits(j.units) } : {}),
       ...(parseEarlier(j.earlierJob) ? { earlierJob: parseEarlier(j.earlierJob) } : {}),
     };
