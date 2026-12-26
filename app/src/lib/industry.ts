@@ -26,7 +26,7 @@ export type Industry = 'garage-doors' | 'electrical' | 'other';
 
 export const INDUSTRIES: { id: Industry; label: string; detail: string }[] = [
   { id: 'garage-doors', label: 'Garage doors and gates', detail: 'Adds the spring calculator, door weight, diagnose and manuals.' },
-  { id: 'electrical', label: 'Electrical', detail: 'Electrical job types, flat-rate quotes and the electrical safety check. Calculators come next.' },
+  { id: 'electrical', label: 'Electrical', detail: 'Electrical job types, flat-rate quotes, the safety check, permit tracker and calculators.' },
   { id: 'other', label: 'Other', detail: 'Jobs, tickets, invoices, schedule and stock. No industry tools.' },
 ];
 
