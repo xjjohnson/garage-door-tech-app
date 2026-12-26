@@ -1,7 +1,7 @@
 /**
  * The industry the business works in. It decides which tool packs show: the
  * Garage doors pack is the spring calculator, door weight, diagnose and
- * manuals; "Other" shows the basics only. Nothing is deleted, the tools are
+ * manuals; Electrical adds electrical job types, quotes and checks; "Other" shows the basics only. Nothing is deleted, the tools are
  * just hidden, so changing the choice brings them straight back.
  *
  * The choice is kept in Odoo, as a small settings file on the company next to
@@ -22,17 +22,18 @@ import { myCompany } from './odooSettings';
 
 type Caller = Pick<OdooClient, 'call' | 'session'>;
 
-export type Industry = 'garage-doors' | 'other';
+export type Industry = 'garage-doors' | 'electrical' | 'other';
 
 export const INDUSTRIES: { id: Industry; label: string; detail: string }[] = [
   { id: 'garage-doors', label: 'Garage doors and gates', detail: 'Adds the spring calculator, door weight, diagnose and manuals.' },
+  { id: 'electrical', label: 'Electrical', detail: 'Electrical job types, flat-rate quotes, the safety check, permit tracker and calculators.' },
   { id: 'other', label: 'Other', detail: 'Jobs, tickets, invoices, schedule and stock. No industry tools.' },
 ];
 
 export const INDUSTRY_FILE = 'app-industry.json';
 export const INDUSTRY_KEY = 'johnsons.industry';
 
-export const parseIndustry = (v: unknown): Industry | null => (v === 'garage-doors' || v === 'other' ? v : null);
+export const parseIndustry = (v: unknown): Industry | null => (v === 'garage-doors' || v === 'electrical' || v === 'other' ? v : null);
 
 /** What the owner picked (null until they pick) and whether it has been read yet. */
 let picked: Industry | null = null;
@@ -63,6 +64,10 @@ export function useIndustryPicked(): boolean {
 }
 
 export const useGarageTools = () => useIndustry() === 'garage-doors';
+
+/** Whether the Electrical pack is on. */
+export const electricalToolsOn = (): boolean => currentIndustry() === 'electrical';
+export const useElectricalTools = () => useIndustry() === 'electrical';
 
 /** Reads the copy kept on the phone. Call once at start. */
 export async function loadIndustry(): Promise<void> {

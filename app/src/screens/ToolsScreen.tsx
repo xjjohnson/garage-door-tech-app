@@ -18,7 +18,7 @@ import { formatHours, openShift, shiftMs } from '../lib/worklog';
 import { colors, fs, layouts, sp } from '../theme';
 import { StatsCard } from './StatsScreen';
 import { makeStyles } from '../lib/makeStyles';
-import { useGarageTools, useIndustryPicked } from '../lib/industry';
+import { useElectricalTools, useGarageTools, useIndustryPicked } from '../lib/industry';
 import { currentFlavor } from '../flavor';
 
 /**
@@ -40,6 +40,7 @@ export function ToolsScreen() {
   const buying = purchasingTotal(badges);
   const mode = layouts.tools;
   const garage = useGarageTools();
+  const electrical = useElectricalTools();
   const picked = useIndustryPicked();
   const businessGroup = (
     <>
@@ -104,6 +105,15 @@ export function ToolsScreen() {
           </View>
         </>
       )}
+
+      {electrical && !shopOnly ? (
+        <>
+          <Caption>In the field</Caption>
+          <RowGroup>
+            <IconRow icon="calc" label="Electrical calculators" detail="Voltage drop, wire and breaker, conduit and box fill, house load" href="/electrical" testID="tools-electrical" last />
+          </RowGroup>
+        </>
+      ) : null}
 
       <Caption>Truck and day</Caption>
       <RowGroup>

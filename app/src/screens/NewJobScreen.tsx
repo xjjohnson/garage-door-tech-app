@@ -7,7 +7,7 @@ import { ChipRow } from '../components/controls';
 import type { AddressSuggestion } from '../lib/addressSuggest';
 import { Customer, suggestCustomers } from '../lib/customers';
 import { DEFAULT_MATCH_FORM } from '../lib/forms';
-import { useGarageTools } from '../lib/industry';
+import { useIndustry } from '../lib/industry';
 import { defaultJobTypes } from '../lib/jobTypes';
 import { useFsmTemplates } from '../lib/useFsmTemplates';
 import { log } from '../lib/log';
@@ -35,7 +35,7 @@ type When = 'now' | 'later';
  */
 export function NewJobScreen() {
   const styles = useStyles();
-  const garage = useGarageTools();
+  const industry = useIndustry();
   const { customers } = useCustomers();
   const { add, setTicket, setOdooOrder } = useJobs();
   const { client } = useOdoo();
@@ -45,7 +45,7 @@ export function NewJobScreen() {
   const [picked, setPicked] = useState<Customer | null>(null);
   const templates = useFsmTemplates();
   // Odoo's Field Service templates when it has some, otherwise the built-in kinds of job.
-  const kinds = templates.length ? templates.map((t) => t.name) : [...defaultJobTypes(garage)];
+  const kinds = templates.length ? templates.map((t) => t.name) : [...defaultJobTypes(industry)];
   const [chosen, setWhat] = useState<string | null>(null);
   const what = chosen && kinds.includes(chosen) ? chosen : kinds[0];
   // Home opens this form on "Now, I'm here"; the Jobs tab opens it on "Book a time".

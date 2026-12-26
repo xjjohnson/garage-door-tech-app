@@ -10,6 +10,8 @@ import { Dock, PageHeading } from '../components/Page';
 import { JobExtras } from '../components/JobExtras';
 import { CustomerBadgeLine, HouseCard, useHouseHistory } from '../components/HouseHistory';
 import { JobParts } from '../components/JobParts';
+import { PermitCard } from '../components/PermitCard';
+import { useElectricalTools } from '../lib/industry';
 import { CloseNeeds } from '../components/CloseNeeds';
 import { OdooNotes } from '../components/OdooNotes';
 import { jobAddress, useJobCustomer } from './JobAddressScreen';
@@ -89,7 +91,8 @@ function useHousePhoto(job: Job | undefined, address: string, partnerId: number 
  */
 export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id: string; startTab?: Tab; now?: () => number }) {
   const styles = useStyles();
-  const { jobs, loaded, setStep, setStatus, setWorkSignatureSent } = useJobs();
+  const { jobs, loaded, setStep, setStatus, setWorkSignatureSent, setPermit } = useJobs();
+  const electrical = useElectricalTools();
   const attachments = useAttachments();
   const [signing, setSigning] = useState(false);
   const { invoices, business } = useInvoices();
@@ -296,6 +299,7 @@ export function JobHubScreen({ id, startTab = 'overview', now = Date.now }: { id
         testID="job-open-inspection"
       />
       </View>
+      {electrical || job.permit ? <PermitCard what={job.what} permit={job.permit} onChange={(p) => setPermit(job.id, p)} /> : null}
       <JobParts jobId={job.id} />
       {inv ? (
         <NavRow

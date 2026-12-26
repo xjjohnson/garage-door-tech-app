@@ -6,7 +6,7 @@ import { Answer, AnswerKey, Inspection } from './inspection';
 import type { Job } from './jobs';
 
 const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
-const hasAnswers = (i: Inspection) => i.doors.some((d) => Object.values(d.answers).some((a) => a.rating) || d.motors.some((m) => Object.values(m.answers).some((a) => a.rating))) || (!!i.gate && Object.values(i.gate.answers).some((a) => a.rating));
+const hasAnswers = (i: Inspection) => i.doors.some((d) => Object.values(d.answers).some((a) => a.rating) || d.motors.some((m) => Object.values(m.answers).some((a) => a.rating))) || (!!i.gate && Object.values(i.gate.answers).some((a) => a.rating)) || (!!i.electrical && Object.values(i.electrical.answers).some((a) => a.rating));
 
 /** The customer's most recent other job with answered inspection items. */
 export function previousInspection(jobs: Pick<Job, 'id' | 'customer' | 'customerId' | 'inspection'>[], job: Pick<Job, 'id' | 'customer' | 'customerId'>): Inspection | undefined {
@@ -41,5 +41,6 @@ export function lastAnswer(cur: Inspection, prev: Inspection | undefined, key: A
     const mi = door ? door.motors.findIndex((m) => m.id === b) : -1;
     found = mi >= 0 ? pd?.motors[mi]?.answers[c] : undefined;
   } else if (kind === 'g') found = prev.gate?.answers[a];
+  else if (kind === 'e') found = prev.electrical?.answers[a];
   return found?.rating ? found : undefined;
 }

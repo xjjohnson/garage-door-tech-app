@@ -17,6 +17,7 @@ import { closeRefusal, closeRules } from './odooCloseRules';
 import { routeNames } from './odooRoutes';
 import type { OdooClient, OdooTask } from './odoo';
 import { odooTime, toOdooTime, windowOf } from './odoo';
+import { permitKey, pushPermit } from './permit';
 import type { Appointment } from './schedule';
 import { formatTime } from './schedule';
 import { templateNamed, templateVals } from './fsmTemplates';
@@ -268,7 +269,7 @@ export const sentAtCreate = (notes: string): OdooSent => ({ notes, steps: {}, do
 const STEP_NOTE: Record<keyof JobSteps, string> = { onMyWayAt: 'On my way', arrivedAt: 'Arrived', workDoneAt: 'Work done' };
 
 /** True when the phone has changes to the job that its Odoo order hasn't been told. */
-export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'ticket' | 'odooOrder' | 'earlierJob' | 'units' | 'savedAt'>>): boolean {
+export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'ticket' | 'odooOrder' | 'earlierJob' | 'units' | 'savedAt' | 'permit'>>): boolean {
   if (!job.odooJob) return false;
   const sent = job.odooSent;
   if (!sent) return true;
@@ -277,6 +278,7 @@ export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJo
   if (orderId !== undefined && orderId !== sent.order) return true;
   if (job.earlierJob && job.savedAt !== undefined && linksOn({ savedAt: job.savedAt }) && job.earlierJob.id !== sent.earlier) return true;
   if (job.units?.length && job.savedAt !== undefined && linksOn({ savedAt: job.savedAt }) && unitsKey(job.units) !== sent.units) return true;
+  if (job.permit && permitKey(job.permit) !== sent.permit) return true;
   return sent.notes !== job.notes || sent.done !== (job.status === 'done') || (Object.keys(STEP_NOTE) as (keyof JobSteps)[]).some((k) => steps[k] !== sent.steps[k]);
 }
 
@@ -291,7 +293,7 @@ export function jobChanged(job: Pick<Job, 'notes' | 'steps' | 'status' | 'odooJo
  */
 export async function pushJobChanges(
   c: Client & { markDone?: (id: number) => Promise<void> },
-  job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'summaryTitle' | 'summaryDetail' | 'ticket' | 'odooOrder' | 'earlierJob' | 'units' | 'savedAt'>>,
+  job: Pick<Job, 'id' | 'notes' | 'steps' | 'status' | 'what' | 'odooJob' | 'odooSent'> & Partial<Pick<Job, 'summaryTitle' | 'summaryDetail' | 'ticket' | 'odooOrder' | 'earlierJob' | 'units' | 'savedAt' | 'permit'>>,
   /** Called with what Odoo knows after each part goes through, so a later failure doesn't send the earlier parts again. */
   progress?: (sent: OdooSent) => void,
 ): Promise<OdooSent> {
@@ -301,7 +303,7 @@ export async function pushJobChanges(
   if (!job.odooSent) return baseline(job);
   const sent = job.odooSent;
   const steps = job.steps ?? {};
-  const next: OdooSent = { notes: sent.notes, steps: { ...sent.steps }, done: sent.done, ...(sent.order !== undefined ? { order: sent.order } : {}), ...(sent.earlier !== undefined ? { earlier: sent.earlier } : {}), ...(sent.units !== undefined ? { units: sent.units } : {}) };
+  const next: OdooSent = { notes: sent.notes, steps: { ...sent.steps }, done: sent.done, ...(sent.order !== undefined ? { order: sent.order } : {}), ...(sent.earlier !== undefined ? { earlier: sent.earlier } : {}), ...(sent.units !== undefined ? { units: sent.units } : {}), ...(sent.permit !== undefined ? { permit: sent.permit } : {}) };
   const linking = job.savedAt !== undefined && linksOn({ savedAt: job.savedAt });
   // The quotation goes on the job, so Odoo lists the job on it and the invoice can list the job.
   const orderId = linking && ref.model === 'fsm.order' ? orderIdOf(job) : undefined;
@@ -323,6 +325,12 @@ export async function pushJobChanges(
     await note(c, ref, `Warranty callback for ${job.earlierJob.name} (from the app)`);
     await note(c, { model: 'fsm.order', id: job.earlierJob.id, name: job.earlierJob.name }, `Callback booked: ${ref.name} (from the app)`);
     next.earlier = job.earlierJob.id;
+    progress?.({ ...next, steps: { ...next.steps } });
+  }
+  // The permit and city inspection go to the order as a note and a to-do.
+  if (job.permit && permitKey(job.permit) !== sent.permit) {
+    await pushPermit(c, ref, job.id, job.permit);
+    next.permit = permitKey(job.permit);
     progress?.({ ...next, steps: { ...next.steps } });
   }
   if (job.notes !== sent.notes) {
