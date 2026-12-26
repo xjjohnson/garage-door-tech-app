@@ -17,6 +17,7 @@ import {
   Answer,
   AnswerKey,
   EMPTY_INSPECTION,
+  newElectrical,
   entryStats,
   HubEntry,
   hubEntries,
@@ -32,6 +33,7 @@ import {
   sections,
   setAnswer,
   summary, checklistVersion, subscribeChecklist } from '../lib/inspection';
+import { useElectricalTools } from '../lib/industry';
 import { lastAnswer, previousInspection } from '../lib/lastInspection';
 import { inspectionReportHtml } from '../lib/reportFiles';
 import { formatJobDate, Job, jobName } from '../lib/jobs';
@@ -91,7 +93,8 @@ export function InspectionScreen({ job }: { job: Job }) {
   const [sheet, setSheet] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
 
-  const insp: Inspection = job.inspection ?? EMPTY_INSPECTION(job.savedAt);
+  const electricalOn = useElectricalTools();
+  const insp: Inspection = job.inspection ?? EMPTY_INSPECTION(job.savedAt, false, electricalOn);
   const save = (fn: (i: Inspection) => Inspection) => setInspection(job.id, { ...fn(insp), at: Date.now() });
   const sum = summary(insp);
   const photos = photosFor(attachments, job.id);
@@ -311,7 +314,17 @@ export function InspectionScreen({ job }: { job: Job }) {
             <Action label={tapAgain('gate', 'Remove the gate')} onPress={() => guarded('gate', hasAnswers(insp.gate!.answers), () => { save((i) => ({ ...i, gate: undefined })); done(); })} testID="gate-remove" />
           </>
         ) : null}
-        <Action label={`Finish this ${entry.kind === 'door' ? 'door' : entry.kind === 'opener' ? 'opener' : 'gate'}`} primary onPress={() => { setSheet(null); setEditing(false); setPage('hub'); }} testID="inspection-done" />
+        {entry.kind === 'electrical' && insp.electrical ? (
+          <>
+            <Field label="Panel brand" value={insp.electrical.maker} onChange={(maker) => save((i) => ({ ...i, electrical: { ...i.electrical!, maker } }))} testID="electrical-maker" />
+            <Field label="Service size (amps)" value={insp.electrical.amps} placeholder="200" onChange={(amps) => save((i) => ({ ...i, electrical: { ...i.electrical!, amps } }))} testID="electrical-amps" />
+            <Field label="Panel age (year installed)" value={insp.electrical.age} placeholder="1998" onChange={(age) => save((i) => ({ ...i, electrical: { ...i.electrical!, age } }))} testID="electrical-age" />
+            {tilesOf(entry.id, ['elec-panel', 'elec-circuits', 'elec-safety'], { 'elec-panel': 'Panel and service', 'elec-circuits': 'Circuits and wiring', 'elec-safety': 'Safety' })}
+            <Text style={styles.note}>Check what your local code needs. This list is a guide, not the code.</Text>
+            <Action label={tapAgain('electrical', 'Remove the electrical check')} onPress={() => guarded('electrical', hasAnswers(insp.electrical!.answers), () => { save((i) => ({ ...i, electrical: undefined })); done(); })} testID="electrical-remove" />
+          </>
+        ) : null}
+        <Action label={`Finish this ${entry.kind === 'door' ? 'door' : entry.kind === 'opener' ? 'opener' : entry.kind === 'electrical' ? 'check' : 'gate'}`} primary onPress={() => { setSheet(null); setEditing(false); setPage('hub'); }} testID="inspection-done" />
       </View>
     );
   }
@@ -393,6 +406,8 @@ export function InspectionScreen({ job }: { job: Job }) {
     const e = r.item ? sections(insp).flatMap((x) => x.items.map((i) => ({ k: i.key, t: `${x.title} · ${i.def.label}` }))).find((i) => i.k === r.item) : undefined;
     return e ? `from ${e.t}` : 'typed on the report';
   };
+  // An electrical business doesn't see the door, opener and gate buttons unless the report already has them.
+  const showGarage = !electricalOn || insp.doors.length > 0 || !!insp.gate;
   const addOpener = () => save((i) => {
     const doors = i.doors.length ? i.doors : [newDoor(Date.now())];
     const last = doors[doors.length - 1];
@@ -415,12 +430,13 @@ export function InspectionScreen({ job }: { job: Job }) {
         ))}
       </View>
       <View style={styles.row}>
-        <Action label="+ Door" grow onPress={() => save((i) => ({ ...i, doors: [...i.doors, newDoor(Date.now(), i.doors.length)] }))} testID="inspection-add-door" />
-        <Action label="+ Opener" grow onPress={addOpener} testID="inspection-add-opener" />
-        {!insp.gate ? <Action label="+ Gate" grow onPress={() => save((i) => ({ ...i, gate: { type: '', answers: {} } }))} testID="inspection-add-gate" /> : null}
+        {showGarage ? <Action label="+ Door" grow onPress={() => save((i) => ({ ...i, doors: [...i.doors, newDoor(Date.now(), i.doors.length)] }))} testID="inspection-add-door" /> : null}
+        {showGarage ? <Action label="+ Opener" grow onPress={addOpener} testID="inspection-add-opener" /> : null}
+        {electricalOn && !insp.electrical ? <Action label="+ Electrical check" grow onPress={() => save((i) => ({ ...i, electrical: newElectrical() }))} testID="inspection-add-electrical" /> : null}
+        {showGarage && !insp.gate ? <Action label="+ Gate" grow onPress={() => save((i) => ({ ...i, gate: { type: '', answers: {} } }))} testID="inspection-add-gate" /> : null}
       </View>
-      <Text style={styles.note}>A commercial door is a Door. A second door is another + Door.</Text>
-      <Toggle label={checklist().info.door.lube} on={insp.lubricated} onPress={() => save((i) => ({ ...i, lubricated: !i.lubricated }))} testID="inspection-lube" />
+      {showGarage ? <Text style={styles.note}>A commercial door is a Door. A second door is another + Door.</Text> : null}
+      {showGarage ? <Toggle label={checklist().info.door.lube} on={insp.lubricated} onPress={() => save((i) => ({ ...i, lubricated: !i.lubricated }))} testID="inspection-lube" /> : null}
 
       {repairs.length > 0 ? (
         <>

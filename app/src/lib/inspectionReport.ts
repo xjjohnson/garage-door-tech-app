@@ -64,13 +64,17 @@ function itemLabel(insp: Inspection, key: string): string {
   return '';
 }
 
+/** The report's heading: named for what was checked. */
+export const reportTitle = (insp: Inspection): string =>
+  insp.doors.length === 0 && insp.electrical && !insp.gate ? 'Electrical safety inspection' : insp.gate && insp.doors.length === 0 ? 'Gate inspection' : 'Garage door inspection';
+
 export function inspectionHtml(insp: Inspection, info: ReportInfo, business: Business, logo: string, photos: ReportPhoto[], sig?: Signature): string {
   const s = summary(insp);
   const fl = flags(insp);
   const e = escapeHtml;
 
   const head =
-    `<div class="top"><div>${logo ? `<img class="logo" src="${logo}" alt="">` : ''}<h1>${insp.gate && insp.doors.length === 0 ? 'Gate inspection' : 'Garage door inspection'}</h1></div>` +
+    `<div class="top"><div>${logo ? `<img class="logo" src="${logo}" alt="">` : ''}<h1>${reportTitle(insp)}</h1></div>` +
     `<div class="muted" style="text-align:right">${e(business.name || '')}${business.phone ? `<br>${e(business.phone)}` : ''}</div></div>` +
     `<div class="facts"><b>Customer</b><span>${e(info.customer || 'Customer')}</span>` +
     `<b>Location</b><span>${e(info.address || '')}</span>` +

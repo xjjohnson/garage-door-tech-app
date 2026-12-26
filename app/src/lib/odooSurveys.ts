@@ -11,6 +11,9 @@
  */
 import {
   DOOR_ITEMS,
+  ELECTRICAL_CIRCUIT_ITEMS,
+  ELECTRICAL_PANEL_ITEMS,
+  ELECTRICAL_SAFETY_ITEMS,
   DOOR_MAKERS,
   GATE_ASTM_ITEMS,
   GATE_SLIDE_ITEMS,
@@ -25,10 +28,15 @@ import {
   SCALES,
 } from './inspection';
 import { currentFlavor } from '../flavor';
+import { currentIndustry } from './industry';
 import type { OdooClient } from './odoo';
 
-export type SurveyKind = 'door' | 'opener' | 'gate';
+export type SurveyKind = 'door' | 'opener' | 'gate' | 'electrical';
+/** The garage door surveys. An electrical business uses its own one (see surveyKindsNow). */
 export const SURVEY_KINDS: SurveyKind[] = ['door', 'opener', 'gate'];
+export const ELECTRICAL_SURVEY_KINDS: SurveyKind[] = ['electrical'];
+/** The surveys this business needs, by its industry. */
+export const surveyKindsNow = (): SurveyKind[] => (currentIndustry() === 'electrical' ? ELECTRICAL_SURVEY_KINDS : SURVEY_KINDS);
 
 type Caller = Pick<OdooClient, 'call'>;
 
@@ -62,7 +70,11 @@ const info = (...extra: QuestionPlan[]): QuestionPlan[] => [
 const notes: QuestionPlan = { kind: 'text', title: 'Notes and actions' };
 
 /** The three surveys as built from the app's own checklist. */
-export function surveyPlans(): SurveyPlan[] {
+export function surveyPlans(kinds: SurveyKind[] = surveyKindsNow()): SurveyPlan[] {
+  return allPlans().filter((p) => kinds.includes(p.kind));
+}
+
+function allPlans(): SurveyPlan[] {
   return [
     {
       kind: 'door',
@@ -117,6 +129,23 @@ export function surveyPlans(): SurveyPlan[] {
         notes,
       ],
     },
+    {
+      kind: 'electrical',
+      title: 'Electrical safety inspection',
+      marker: markerFor('electrical'),
+      intro: `One filled-in survey per panel. Made by the ${currentFlavor().appName} app from the job; edit the questions here.`,
+      questions: [
+        ...info({ kind: 'char', title: 'Panel brand' }, { kind: 'char', title: 'Service size (amps)' }, { kind: 'char', title: 'Panel age (year installed)' }),
+        { kind: 'page', title: 'Panel and service' },
+        ...items(ELECTRICAL_PANEL_ITEMS),
+        { kind: 'page', title: 'Circuits and wiring' },
+        ...items(ELECTRICAL_CIRCUIT_ITEMS),
+        { kind: 'page', title: 'Safety' },
+        ...items(ELECTRICAL_SAFETY_ITEMS),
+        { kind: 'page', title: 'Notes' },
+        notes,
+      ],
+    },
   ];
 }
 
@@ -166,17 +195,18 @@ export async function surveyState(client: Caller): Promise<SurveyState> {
   try {
     fields = (await client.call('survey.survey', 'fields_get', [], { attributes: ['type'] })) as Record<string, unknown>;
   } catch (e) {
-    if (isMissingModel(e)) return { installed: false, found: [], missing: [...SURVEY_KINDS] };
+    if (isMissingModel(e)) return { installed: false, found: [], missing: [...surveyKindsNow()] };
     throw e;
   }
   const rows = (await client.call('survey.survey', 'search_read', [[]], { fields: ['title', 'description', ...('question_count' in fields ? ['question_count'] : [])], limit: 200, order: 'id asc' })) as { id: number; title?: string; description?: unknown; question_count?: number }[];
-  const plans = surveyPlans();
+  const kinds = surveyKindsNow();
+  const plans = surveyPlans(kinds);
   const found: SurveyRow[] = [];
   for (const p of plans) {
     const r = rows.find((x) => typeof x.description === 'string' && x.description.includes(p.marker)) ?? rows.find((x) => x.title === p.title);
     if (r) found.push({ kind: p.kind, id: r.id, title: r.title ?? p.title, questions: r.question_count ?? 0 });
   }
-  return { installed: true, found, missing: SURVEY_KINDS.filter((k) => !found.some((f) => f.kind === k)) };
+  return { installed: true, found, missing: kinds.filter((k) => !found.some((f) => f.kind === k)) };
 }
 
 /** Creates whichever of the three surveys are missing; one that exists is left alone. Returns the kinds created. */

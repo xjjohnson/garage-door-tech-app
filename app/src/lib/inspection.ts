@@ -118,6 +118,47 @@ export const GATE_ASTM_ITEMS: ItemDef[] = [
 ];
 
 /** The questions in each part of the checklist. Built in; Odoo's surveys replace them when set up (src/lib/odooChecklist.ts). */
+/**
+ * The electrical safety check (residential). Written from common electrician
+ * practice, not from the NEC text: each line is a plain "does it look right"
+ * check, and the tech decides what the local code needs. The owner's own
+ * checklist can replace it in Odoo Surveys.
+ */
+export const ELECTRICAL_PANEL_ITEMS: ItemDef[] = [
+  { id: 'el-panel-cover', label: 'Panel cover and dead front in place, no damage or rust', scale: 'condition' },
+  { id: 'el-panel-heat', label: 'No scorch marks, melted parts or signs of overheating', scale: 'condition' },
+  { id: 'el-panel-label', label: 'Circuits labeled clearly', scale: 'compliance' },
+  { id: 'el-panel-doubletap', label: 'No double-tapped breakers (two wires on one lug) unless rated for it', scale: 'compliance' },
+  { id: 'el-panel-breakers', label: 'Breakers sized to the wire, none missing or mismatched', scale: 'compliance' },
+  { id: 'el-panel-knockouts', label: 'No open knockouts or gaps in the panel', scale: 'compliance' },
+  { id: 'el-panel-clearance', label: 'Clear working space in front of the panel', scale: 'compliance' },
+  { id: 'el-panel-bonding', label: 'Grounding and bonding connected at the service', scale: 'compliance' },
+  { id: 'el-panel-recall', label: 'Panel or breaker brand checked against known recalls and problem lists', scale: 'passfail' },
+  { id: 'el-meter', label: 'Meter base, service mast and weatherhead sound and sealed', scale: 'condition' },
+];
+
+export const ELECTRICAL_CIRCUIT_ITEMS: ItemDef[] = [
+  { id: 'el-outlets', label: 'Outlets tested: polarity, grounded, tight in the box', scale: 'passfail' },
+  { id: 'el-switches', label: 'Switches and dimmers working, covers on', scale: 'passfail' },
+  { id: 'el-gfci', label: 'GFCI protection where needed (kitchen, bath, garage, outdoors, laundry)', scale: 'compliance' },
+  { id: 'el-afci', label: 'AFCI protection where needed (bedrooms and living areas)', scale: 'compliance' },
+  { id: 'el-wiring', label: 'Visible wiring in good shape, no splices outside boxes', scale: 'condition' },
+  { id: 'el-aluminum', label: 'Old or aluminum branch wiring noted and terminated correctly', scale: 'compliance' },
+  { id: 'el-boxes', label: 'Junction boxes covered and secured', scale: 'compliance' },
+  { id: 'el-lights', label: 'Light fixtures and fans secure and wired right', scale: 'condition' },
+  { id: 'el-large', label: 'Large appliance circuits (range, dryer, water heater, AC) in good condition', scale: 'condition' },
+];
+
+export const ELECTRICAL_SAFETY_ITEMS: ItemDef[] = [
+  { id: 'el-smoke', label: 'Smoke alarms present and working, under 10 years old', scale: 'passfail' },
+  { id: 'el-co', label: 'CO alarms present and working where needed', scale: 'passfail' },
+  { id: 'el-surge', label: 'Surge protection at the panel', scale: 'gfp' },
+  { id: 'el-outdoor', label: 'Outdoor outlets and lights weatherproof with in-use covers', scale: 'compliance' },
+  { id: 'el-cords', label: 'No extension cords or power strips used as permanent wiring', scale: 'compliance' },
+  { id: 'el-ev', label: 'EV charger or generator hookup safe and correctly installed (if any)', scale: 'condition' },
+  { id: 'el-extra-load', label: 'Panel has room for the loads the customer wants to add', scale: 'gfp' },
+];
+
 export interface InfoLabels {
   door: Record<'job' | 'number' | 'lube' | 'maker' | 'size' | 'age' | 'code' | 'cycles' | 'notes', string>;
   opener: Record<'job' | 'door' | 'number' | 'maker' | 'built' | 'notes', string>;
@@ -210,6 +251,17 @@ export interface Door {
   motors: Motor[];
 }
 
+/** The electrical safety check on a job: one panel and the circuits it feeds. */
+export interface Electrical {
+  /** Panel brand, as typed. */
+  maker: string;
+  /** Service size in amps, as typed. */
+  amps: string;
+  /** Year the panel was installed, as typed. */
+  age: string;
+  answers: Record<string, Answer>;
+}
+
 export interface Gate {
   type: '' | 'swing' | 'slide';
   answers: Record<string, Answer>;
@@ -251,6 +303,8 @@ export interface Inspection {
   doors: Door[];
   /** Set when there's a gate to check (or the job is gate-only). */
   gate?: Gate;
+  /** Set when the job has an electrical safety check. */
+  electrical?: Electrical;
   voice: VoiceNote[];
   /**
    * The repairs suggested on flagged items (each has `item`), plus any older typed ones.
@@ -276,17 +330,21 @@ export function newDoor(now: number, n = 0): Door {
   return { id: uid('d', now, n), maker: '', size: '', age: '', springCode: '', springCycles: '', answers: {}, motors: [] };
 }
 
-export const EMPTY_INSPECTION = (now: number, gateOnly = false): Inspection => ({
+export const newElectrical = (): Electrical => ({ maker: '', amps: '', age: '', answers: {} });
+
+/** A blank inspection: one door, or a gate on its own, or (electrical business) the electrical check on its own. */
+export const EMPTY_INSPECTION = (now: number, gateOnly = false, electricalOnly = false): Inspection => ({
   at: now,
   lubricated: false,
-  doors: gateOnly ? [] : [newDoor(now)],
+  doors: gateOnly || electricalOnly ? [] : [newDoor(now)],
   ...(gateOnly ? { gate: { type: '', answers: {} } } : {}),
+  ...(electricalOnly ? { electrical: newElectrical() } : {}),
   voice: [],
   repairs: [],
   holdRepairs: true,
 });
 
-/** Where an answer lives: "d:<door>:<item>", "m:<door>:<motor>:<item>" or "g:<item>". */
+/** Where an answer lives: "d:<door>:<item>", "m:<door>:<motor>:<item>", "g:<item>" or "e:<item>". */
 export type AnswerKey = string;
 
 export interface Section {
@@ -310,13 +368,18 @@ export function sections(insp: Inspection): Section[] {
     if (typed) out.push({ key: 'gate-type', title: insp.gate.type === 'slide' ? 'Gate · Slide gate' : 'Gate · Swing gate', items: typed.map((def) => ({ key: `g:${def.id}`, def, answer: insp.gate!.answers[def.id] })) });
     out.push({ key: 'gate-astm', title: 'Gate · ASTM F2200', items: checklist().astm.map((def) => ({ key: `g:${def.id}`, def, answer: insp.gate!.answers[def.id] })) });
   }
+  if (insp.electrical) {
+    const e = insp.electrical;
+    const sec = (key: string, title: string, defs: ItemDef[]): Section => ({ key, title, items: defs.map((def) => ({ key: `e:${def.id}`, def, answer: e.answers[def.id] })) });
+    out.push(sec('elec-panel', 'Electrical · Panel and service', ELECTRICAL_PANEL_ITEMS), sec('elec-circuits', 'Electrical · Circuits and wiring', ELECTRICAL_CIRCUIT_ITEMS), sec('elec-safety', 'Electrical · Safety', ELECTRICAL_SAFETY_ITEMS));
+  }
   return out;
 }
 
 /** One line on the inspection's first page: a door, an opener or the gate. */
 export interface HubEntry {
   id: string;
-  kind: 'door' | 'opener' | 'gate';
+  kind: 'door' | 'opener' | 'gate' | 'electrical';
   title: string;
   /** The checklist sections it shows (see sections()). */
   sectionKeys: string[];
@@ -333,6 +396,7 @@ export function hubEntries(insp: Inspection): HubEntry[] {
     });
   });
   if (insp.gate) out.push({ id: 'gate', kind: 'gate', title: 'Gate', sectionKeys: ['gate-ul', 'gate-type', 'gate-astm'] });
+  if (insp.electrical) out.push({ id: 'electrical', kind: 'electrical', title: 'Electrical check', sectionKeys: ['elec-panel', 'elec-circuits', 'elec-safety'] });
   return out;
 }
 
@@ -359,6 +423,7 @@ export function setAnswer(insp: Inspection, key: AnswerKey, patch: Partial<Answe
   if (kind === 'm')
     return { ...insp, doors: insp.doors.map((d) => (d.id === a ? { ...d, motors: d.motors.map((m) => (m.id === b ? { ...m, answers: merge(m.answers, c) } : m)) } : d)) };
   if (kind === 'g' && insp.gate) return { ...insp, gate: { ...insp.gate, answers: merge(insp.gate.answers, a) } };
+  if (kind === 'e' && insp.electrical) return { ...insp, electrical: { ...insp.electrical, answers: merge(insp.electrical.answers, a) } };
   return insp;
 }
 
@@ -590,6 +655,8 @@ export function parseInspection(v: unknown): Inspection | undefined {
       : [];
   const g = d.gate as Record<string, unknown> | undefined;
   const gate: Gate | undefined = g && typeof g === 'object' ? { type: g.type === 'swing' || g.type === 'slide' ? g.type : '', answers: parseAnswers(g.answers), ...parseExtra(g.extra) } : undefined;
+  const el = d.electrical as Record<string, unknown> | undefined;
+  const electrical: Electrical | undefined = el && typeof el === 'object' ? { maker: str(el.maker), amps: str(el.amps), age: str(el.age), answers: parseAnswers(el.answers) } : undefined;
   const voice = Array.isArray(d.voice)
     ? d.voice.flatMap((x): VoiceNote[] => {
         const n = (x ?? {}) as Record<string, unknown>;
@@ -601,6 +668,7 @@ export function parseInspection(v: unknown): Inspection | undefined {
     lubricated: d.lubricated === true,
     doors,
     ...(gate ? { gate } : {}),
+    ...(electrical ? { electrical } : {}),
     voice,
     repairs,
     ...(d.holdRepairs === true ? { holdRepairs: true } : {}),

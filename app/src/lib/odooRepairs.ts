@@ -30,6 +30,7 @@ export function whereOf(insp: Pick<Inspection, 'doors'>, item: string | undefine
   if (!item) return '';
   const [kind, doorId] = item.split(':');
   if (kind === 'g') return 'Gate';
+  if (kind === 'e') return 'Electrical';
   const n = insp.doors.findIndex((d) => d.id === doorId);
   const door = n >= 0 ? `Door ${n + 1}` : 'Door';
   return kind === 'm' ? `${door} opener` : door;

@@ -9,13 +9,13 @@ import { getChecklistStatus, subscribeChecklistStatus, getSurveyStatus, loadSurv
 import { requestSyncNow } from '../lib/syncNow';
 import { useAttachments } from '../lib/useAttachments';
 import { useJobs } from '../lib/useJobs';
-import { createMissingSurveys, SurveyKind, surveyState, SurveyState } from '../lib/odooSurveys';
+import { createMissingSurveys, SurveyKind, surveyKindsNow, surveyState, SurveyState } from '../lib/odooSurveys';
 import { isOwner } from '../lib/scorecard';
 import { useOdoo } from '../lib/useOdoo';
 import { colors, touch, type, rad, sp } from '../theme';
 import { makeStyles } from '../lib/makeStyles';
 
-const NAME: Record<SurveyKind, string> = { door: 'Garage door inspection', opener: 'Opener inspection', gate: 'Gate inspection' };
+const NAME: Record<SurveyKind, string> = { door: 'Garage door inspection', opener: 'Opener inspection', gate: 'Gate inspection', electrical: 'Electrical safety inspection' };
 
 /**
  * The inspection checklists as Odoo Surveys. Shows whether the Survey app is
@@ -84,7 +84,7 @@ export function ChecklistsScreen() {
   if (!signedIn) return <Text style={styles.note} testID="checklists-signin">Sign in to Odoo to see the inspection checklists there.</Text>;
   return (
     <View style={styles.stack} testID="checklists">
-      <Text style={styles.note}>The garage door and gate checklists are kept in Odoo as Surveys. Each signed inspection is saved there once this is set up; the PDF report still goes to the job.</Text>
+      <Text style={styles.note}>{surveyKindsNow().includes('electrical') ? 'The electrical safety checklist is' : 'The garage door and gate checklists are'} kept in Odoo as {surveyKindsNow().includes('electrical') ? 'a Survey' : 'Surveys'}. Each signed inspection is saved there once this is set up; the PDF report still goes to the job.</Text>
       {!state ? (
         <Text style={styles.note}>{msg || 'Checking Odoo...'}</Text>
       ) : !state.installed ? (
@@ -92,7 +92,7 @@ export function ChecklistsScreen() {
       ) : (
         <>
           <SectionTitle first>Surveys in Odoo</SectionTitle>
-          {SURVEY_ORDER.map((k) => {
+          {SURVEY_ORDER.filter((k) => surveyKindsNow().includes(k)).map((k) => {
             const f = state.found.find((x) => x.kind === k);
             return (
               <View key={k} style={styles.card} testID={`checklist-${k}`}>
@@ -132,7 +132,7 @@ export function ChecklistsScreen() {
   );
 }
 
-const SURVEY_ORDER: SurveyKind[] = ['door', 'opener', 'gate'];
+const SURVEY_ORDER: SurveyKind[] = ['door', 'opener', 'gate', 'electrical'];
 
 const useStyles = makeStyles(() => ({
   stack: { gap: sp(10) },

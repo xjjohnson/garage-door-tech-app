@@ -9,7 +9,7 @@
  * surveys get a "Notes and actions" answer with the flagged items' notes.
  * Kept free of React.
  */
-import { Answer, checklist, ExtraDef, Inspection, ItemDef, RATING_LABEL } from './inspection';
+import { Answer, checklist, ELECTRICAL_CIRCUIT_ITEMS, ELECTRICAL_PANEL_ITEMS, ELECTRICAL_SAFETY_ITEMS, ExtraDef, Inspection, ItemDef, RATING_LABEL } from './inspection';
 import type { Job } from './jobs';
 import type { OdooJobRef } from './odooJobs';
 import type { Signature } from './attachments';
@@ -115,6 +115,16 @@ export function surveyInputs(insp: Inspection, jobName: string): SurveyInput[] {
       lines: withNotes([...typed(L.gate.job, jobName), ...(g.type ? [{ question: L.gate.type, choice: g.type === 'slide' ? 'Slide' : 'Swing' }] : []), ...extraLines(cl.extras.gate, g.extra), ...rs.flatMap((r) => r.lines)], rs.flatMap((r) => r.notes), L.gate.notes),
     });
   }
+  if (insp.electrical) {
+    const e = insp.electrical;
+    const rs = [ELECTRICAL_PANEL_ITEMS, ELECTRICAL_CIRCUIT_ITEMS, ELECTRICAL_SAFETY_ITEMS].map((defs) => itemLines(defs, e.answers));
+    out.push({
+      slot: 'electrical',
+      kind: 'electrical',
+      label: 'Electrical check',
+      lines: withNotes([...typed('Job', jobName), ...typed('Panel brand', e.maker), ...typed('Service size (amps)', e.amps), ...typed('Panel age (year installed)', e.age), ...rs.flatMap((r) => r.lines)], rs.flatMap((r) => r.notes), DEFAULT_NOTES),
+    });
+  }
   return out;
 }
 
@@ -153,7 +163,7 @@ export interface SurveyIndex {
   questions: Record<number, { byTitle: Map<string, number>; choices: Map<number, Map<string, number>> }>;
 }
 
-/** Whether Survey is installed with all three surveys made; null when not (nothing is sent then). */
+/** Whether Survey is installed with every survey this business needs made; null when not (nothing is sent then). */
 export async function surveyIndex(client: Caller): Promise<SurveyIndex | null> {
   const st = await surveyState(client);
   if (!st.installed || st.missing.length) return null;
@@ -205,7 +215,9 @@ export async function sendSurveys(client: Caller, idx: SurveyIndex, inputs: Surv
   const ids: Record<string, number> = {};
   const created: SurveyInput[] = [];
   for (const inp of inputs) {
-    const survey = idx.surveys[inp.kind]!;
+    const survey = idx.surveys[inp.kind];
+    // A kind this business has no survey for (a garage door report in an electrical business) is left out.
+    if (!survey) continue;
     const lines = lineCommands(idx, survey, inp.lines);
     const old = existing[inp.slot];
     if (old) {
